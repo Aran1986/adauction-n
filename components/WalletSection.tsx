@@ -4,6 +4,7 @@ import { Transaction, TransactionType, Wallet } from '../types';
 interface WalletSectionProps {
   wallet: Wallet;
   onWalletAction: (type: 'DEPOSIT' | 'WITHDRAW', amount: number) => string | null;
+  onResolveWithdrawal?: (transactionId: string, action: 'COMPLETE' | 'CANCEL') => void;
 }
 
 const getTxStyle = (type: TransactionType) => {
@@ -20,7 +21,7 @@ const getTxStyle = (type: TransactionType) => {
   }
 };
 
-const WalletSection: React.FC<WalletSectionProps> = ({ wallet, onWalletAction }) => {
+const WalletSection: React.FC<WalletSectionProps> = ({ wallet, onWalletAction, onResolveWithdrawal }) => {
   const [showAction, setShowAction] = useState<'DEPOSIT' | 'WITHDRAW' | null>(null);
   const [amount, setAmount] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -217,21 +218,41 @@ const WalletSection: React.FC<WalletSectionProps> = ({ wallet, onWalletAction })
                       <p className="text-[10px] text-slate-400 mt-0.5">{t.timestamp}</p>
                     </div>
                   </div>
-                  <div className="text-left shrink-0">
+                  <div className="text-left shrink-0 flex flex-col items-end gap-1">
                     <p className={`font-black text-sm ${style.text}`}>
                       {style.sign}{t.amount.toLocaleString()}
                     </p>
-                    <span
-                      className={`text-[9px] font-black px-2 py-0.5 rounded-full ${
-                        t.status === 'SUCCESS'
-                          ? 'bg-emerald-50 text-emerald-600'
-                          : t.status === 'PENDING'
-                            ? 'bg-amber-50 text-amber-600'
-                            : 'bg-rose-50 text-rose-600'
-                      }`}
-                    >
-                      {t.status === 'SUCCESS' ? 'موفق' : t.status === 'PENDING' ? 'در انتظار' : 'ناموفق'}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {t.type === 'WITHDRAW' && t.status === 'PENDING' && onResolveWithdrawal && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onResolveWithdrawal(t.id, 'COMPLETE')}
+                            className="text-[9px] font-black px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                          >
+                            تسویه شد
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onResolveWithdrawal(t.id, 'CANCEL')}
+                            className="text-[9px] font-black px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100"
+                          >
+                            لغو و بازگشت
+                          </button>
+                        </>
+                      )}
+                      <span
+                        className={`text-[9px] font-black px-2 py-0.5 rounded-full ${
+                          t.status === 'SUCCESS'
+                            ? 'bg-emerald-50 text-emerald-600'
+                            : t.status === 'PENDING'
+                              ? 'bg-amber-50 text-amber-600'
+                              : 'bg-rose-50 text-rose-600'
+                        }`}
+                      >
+                        {t.status === 'SUCCESS' ? 'موفق' : t.status === 'PENDING' ? 'در انتظار' : 'ناموفق'}
+                      </span>
+                    </div>
                   </div>
                 </div>
               );

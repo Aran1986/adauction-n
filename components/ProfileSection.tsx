@@ -143,9 +143,14 @@ const ProfileSection: React.FC<ProfileSectionProps> = ({ user, onSaveProfile }) 
                       }}
                       className="col-span-4 bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 text-xs font-bold"
                     >
-                      {Object.values(Platform).map((p) => (
-                        <option key={p} value={p}>{p}</option>
-                      ))}
+                      {Object.values(Platform).map((p) => {
+                        const takenByOther = platformStats.some((other, otherIdx) => otherIdx !== idx && other.platform === p);
+                        return (
+                          <option key={p} value={p} disabled={takenByOther}>
+                            {p}
+                          </option>
+                        );
+                      })}
                     </select>
                     <input
                       placeholder="@handle"
@@ -211,13 +216,16 @@ const ProfileSection: React.FC<ProfileSectionProps> = ({ user, onSaveProfile }) 
                     ✓ حساب تاییدشده
                   </span>
                 )}
+                <span className="bg-slate-100 text-slate-700 px-3 py-1 rounded-lg text-[10px] font-black">
+                  مجموع مخاطبان: {(user.followersCount ?? user.platformStats.reduce((s, p) => s + p.followers, 0)).toLocaleString()}
+                </span>
               </div>
               <p className="text-slate-500 mb-6 leading-relaxed text-sm font-medium">{user.bio}</p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
-                {user.platformStats.map((stat) => (
+                {user.platformStats.map((stat, idx) => (
                   <div
-                    key={`${stat.platform}-${stat.handle}`}
+                    key={`${stat.platform}-${idx}`}
                     className="bg-slate-50 p-4 rounded-2xl border border-slate-100 text-right hover:bg-white hover:shadow-sm transition-all"
                   >
                     <div className="flex justify-between items-center mb-1.5">

@@ -57,6 +57,7 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
   const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [thumbPreviewError, setThumbPreviewError] = useState(false);
 
   const allowedAdTypes = useMemo(() => {
     if (baseData.platforms.length === 0) return Object.values(AdType);
@@ -77,18 +78,24 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
   }, [allowedAdTypes, baseData.platforms.length, baseData.adTypes]);
 
   const buildCombos = () => {
+    const existingMap = new Map<string, BatchCampaignInput>(
+      batchItems.map((item) => [`${item.platform}::${item.adType}`, item])
+    );
     const combos: BatchCampaignInput[] = [];
     baseData.platforms.forEach((p) => {
       const validTypesForThisPlatform = PLATFORM_AD_TYPE_MAP[p];
       baseData.adTypes.forEach((t) => {
         if (validTypesForThisPlatform.includes(t)) {
-          combos.push({
-            platform: p,
-            adType: t,
-            budget: Math.max(1, baseData.globalBudget),
-            minFollowers: Math.max(0, baseData.globalFollowers),
-            deadline: baseData.globalDeadline
-          });
+          const existing = existingMap.get(`${p}::${t}`);
+          combos.push(
+            existing ?? {
+              platform: p,
+              adType: t,
+              budget: Math.max(1, baseData.globalBudget),
+              minFollowers: Math.max(0, baseData.globalFollowers),
+              deadline: baseData.globalDeadline
+            }
+          );
         }
       });
     });
@@ -137,6 +144,10 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
       }
       if (!baseData.globalBudget || baseData.globalBudget <= 0) {
         setFormError('بودجه پایه باید بیشتر از صفر باشد.');
+        return;
+      }
+      if (baseData.globalFollowers < 0 || Number.isNaN(baseData.globalFollowers)) {
+        setFormError('حداقل دنبال‌کننده نمی‌تواند منفی باشد.');
         return;
       }
       if (baseData.thumbnailUrl && !/^https?:\/\//i.test(baseData.thumbnailUrl.trim())) {
@@ -399,10 +410,29 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
                   type="url"
                   placeholder="https://example.com/cover.jpg"
                   value={baseData.thumbnailUrl}
-                  onChange={(e) => setBaseData({ ...baseData, thumbnailUrl: e.target.value })}
+                  onChange={(e) => {
+                    setThumbPreviewError(false);
+                    setBaseData({ ...baseData, thumbnailUrl: e.target.value });
+                  }}
                   dir="ltr"
                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-xs outline-none focus:ring-2 focus:ring-indigo-300"
                 />
+                {baseData.thumbnailUrl.trim() && /^https?:\/\//i.test(baseData.thumbnailUrl.trim()) && (
+                  <div className="mt-3">
+                    {thumbPreviewError ? (
+                      <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 font-bold">
+                        بارگذاری پیش‌نمایش تصویر ناموفق بود؛ لینک را بررسی کنید (در صورت انتشار، کاور پیش‌فرض نمایش داده می‌شود).
+                      </p>
+                    ) : (
+                      <img
+                        src={baseData.thumbnailUrl.trim()}
+                        alt="پیش‌نمایش کاور"
+                        onError={() => setThumbPreviewError(true)}
+                        className="w-full max-w-xs aspect-[16/9] object-cover rounded-2xl border border-slate-200"
+                      />
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}

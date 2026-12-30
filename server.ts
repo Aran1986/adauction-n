@@ -11,19 +11,22 @@ const app = express();
 app.use(express.json({ limit: '1mb' }));
 
 const getAiClient = () => {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error('کلید API هوش مصنوعی در تنظیمات سرور تعریف نشده است.');
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'PLACEHOLDER_API_KEY') {
+    throw new Error('کلید API هوش مصنوعی هنوز تنظیم نشده است. لطفاً آن را در Settings > Secrets یا فایل .env.local قرار دهید.');
   }
   return new GoogleGenAI({
     apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' }, timeout: 30000 },
   });
 };
 
 const formatAiError = (error: unknown): { status: number; message: string } => {
-  const err = error as { status?: number; message?: string };
+  const err = error as { status?: number; message?: string; name?: string };
   const msg = err?.message || 'خطای غیرمنتظره در ارتباط با سرویس هوش مصنوعی.';
+  if (err?.name === 'AbortError' || msg.toLowerCase().includes('timeout')) {
+    return { status: 504, message: 'پاسخ سرویس هوش مصنوعی بیش از حد طول کشید. لطفاً دوباره تلاش کنید.' };
+  }
   if (err?.status === 403 || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID')) {
     return {
       status: 403,
@@ -36,7 +39,7 @@ const formatAiError = (error: unknown): { status: number; message: string } => {
       message: 'سهمیه درخواست هوش مصنوعی به پایان رسیده است. لطفاً کمی بعد دوباره تلاش کنید.',
     };
   }
-  if (msg.includes('تنظیمات سرور')) {
+  if (msg.includes('تنظیم نشده') || msg.includes('تنظیمات سرور')) {
     return { status: 500, message: msg };
   }
   return { status: err?.status && err.status >= 400 && err.status < 600 ? err.status : 500, message: msg };

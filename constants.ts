@@ -74,7 +74,7 @@ export const MOCK_USER: User = {
   wallet: {
     availableBalance: 65000000,
     escrowBalance: 35000000,
-    totalEarned: 150000000,
+    totalEarned: 15000000,
     transactions: [
       {
         id: 't1',

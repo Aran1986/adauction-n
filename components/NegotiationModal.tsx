@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Campaign, DealStatus, UserRole, Chat, Bid, RatingBreakdown } from '../types';
 import { getNegotiationAdvice } from '../services/geminiService';
 import { getPlatformIcon, getStatusBadgeStyle } from '../constants';
@@ -73,11 +73,21 @@ const NegotiationModal: React.FC<NegotiationModalProps> = ({
   const [showRatingForm, setShowRatingForm] = useState(false);
   const [ratings, setRatings] = useState<RatingBreakdown>({ completion: 5, quality: 5, feedback: 5 });
   const [reviewComment, setReviewComment] = useState('');
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setBidAmount(campaign.finalPrice || campaign.budget);
     setSubmissionLink(campaign.submissionLink || '');
   }, [campaign.finalPrice, campaign.budget, campaign.submissionLink]);
+
+  useEffect(() => {
+    if (activeStep === 'chat') {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [activeStep, chatData?.messages.length, aiAdvice, isLoadingAdvice]);
+
+  const acceptedBid = campaign.bids.find((b) => b.status === 'ACCEPTED');
+  const userAlreadyHasAcceptedBid = Boolean(acceptedBid && acceptedBid.userId === userId);
 
   const handleLockFunds = () => {
     setFeedbackBanner(null);
@@ -335,9 +345,10 @@ const NegotiationModal: React.FC<NegotiationModalProps> = ({
                         <input
                           type="number"
                           min="1"
+                          disabled={Boolean(acceptedBid)}
                           value={bidAmount}
                           onChange={(e) => setBidAmount(Number(e.target.value))}
-                          className="flex-1 bg-white border border-amber-200 rounded-2xl px-4 py-3 text-lg font-black text-slate-800 outline-none focus:ring-2 focus:ring-amber-300"
+                          className="flex-1 bg-white border border-amber-200 rounded-2xl px-4 py-3 text-lg font-black text-slate-800 outline-none focus:ring-2 focus:ring-amber-300 disabled:bg-amber-100/60"
                         />
                         {confirmAction === 'LOCK' ? (
                           <div className="flex gap-2">
@@ -363,6 +374,11 @@ const NegotiationModal: React.FC<NegotiationModalProps> = ({
                           </button>
                         )}
                       </div>
+                      {acceptedBid && (
+                        <p className="text-[11px] font-bold text-amber-800">
+                          مبلغ بر اساس پیشنهاد پذیرفته‌شده ({acceptedBid.bidderName || 'اینفلوئنسر'}) قفل می‌شود.
+                        </p>
+                      )}
                     </div>
                   )}
               </div>
@@ -371,7 +387,8 @@ const NegotiationModal: React.FC<NegotiationModalProps> = ({
             {activeStep === 'bids' && (
               <div className="space-y-6">
                 {userRole === UserRole.INFLUENCER &&
-                  (campaign.status === DealStatus.OPEN || campaign.status === DealStatus.NEGOTIATING) && (
+                  (campaign.status === DealStatus.OPEN || campaign.status === DealStatus.NEGOTIATING) &&
+                  !userAlreadyHasAcceptedBid && (
                     <div className="bg-slate-50 p-5 rounded-3xl border border-slate-200 space-y-4">
                       <h4 className="text-sm font-black text-slate-800">
                         {campaign.isAuction ? 'ثبت پیشنهاد قیمت در مزایده' : 'ارسال درخواست همکاری با قیمت پیشنهادی'}
@@ -456,7 +473,6 @@ const NegotiationModal: React.FC<NegotiationModalProps> = ({
                             </div>
                             {isBrandOrAdmin &&
                               (campaign.status === DealStatus.OPEN || campaign.status === DealStatus.NEGOTIATING) &&
-                              bid.status !== 'ACCEPTED' &&
                               bid.status !== 'REJECTED' && (
                                 <div className="flex gap-1.5">
                                   <button
@@ -467,14 +483,16 @@ const NegotiationModal: React.FC<NegotiationModalProps> = ({
                                     }}
                                     className="bg-emerald-600 text-white px-3 py-2 rounded-xl text-[11px] font-black hover:bg-emerald-700"
                                   >
-                                    پذیرش و اسکرو
+                                    {bid.status === 'ACCEPTED' ? 'قفل وجه در امانت' : 'پذیرش و اسکرو'}
                                   </button>
-                                  <button
-                                    onClick={() => onRejectBid(campaign.id, bid.id)}
-                                    className="bg-rose-50 text-rose-600 px-3 py-2 rounded-xl text-[11px] font-bold hover:bg-rose-100"
-                                  >
-                                    رد
-                                  </button>
+                                  {bid.status !== 'ACCEPTED' && (
+                                    <button
+                                      onClick={() => onRejectBid(campaign.id, bid.id)}
+                                      className="bg-rose-50 text-rose-600 px-3 py-2 rounded-xl text-[11px] font-bold hover:bg-rose-100"
+                                    >
+                                      رد
+                                    </button>
+                                  )}
                                 </div>
                               )}
                           </div>
@@ -555,6 +573,7 @@ const NegotiationModal: React.FC<NegotiationModalProps> = ({
                         <span className="text-[11px] font-bold text-slate-500">در حال تحلیل...</span>
                       </div>
                     )}
+                    <div ref={chatEndRef} />
                   </div>
 
                   <div className="flex gap-2">
@@ -851,11 +870,33 @@ const NegotiationModal: React.FC<NegotiationModalProps> = ({
                     )}
                   </div>
                 ) : (
-                  <div className="space-y-5 max-w-md">
+                  <div className="space-y-5 max-w-md w-full">
                     <div className="w-24 h-24 bg-emerald-500 text-white rounded-full flex items-center justify-center text-5xl mx-auto shadow-xl">
                       🏆
                     </div>
                     <h3 className="text-2xl font-black text-slate-800">همکاری با موفقیت تکمیل شد</h3>
+                    {campaign.ratings && (
+                      <div className="grid grid-cols-3 gap-2 bg-slate-50 p-4 rounded-2xl border border-slate-100 text-xs">
+                        <div>
+                          <p className="text-[10px] text-slate-400 font-bold">کیفیت</p>
+                          <p className="font-black text-indigo-600">{campaign.ratings.quality}/5</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-slate-400 font-bold">زمان‌بندی</p>
+                          <p className="font-black text-emerald-600">{campaign.ratings.completion}/5</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-slate-400 font-bold">پاسخگویی</p>
+                          <p className="font-black text-amber-600">{campaign.ratings.feedback}/5</p>
+                        </div>
+                      </div>
+                    )}
+                    {campaign.dispute?.resolution && (
+                      <div className="text-xs font-bold text-sky-700 bg-sky-50 border border-sky-200 rounded-2xl p-3.5">
+                        نتیجه داوری: {campaign.dispute.resolution === 'RELEASE_INFLUENCER' ? 'آزادسازی وجه برای اینفلوئنسر' : 'عودت وجه به برند'}
+                        {campaign.dispute.resolvedAt ? ` (${campaign.dispute.resolvedAt})` : ''}
+                      </div>
+                    )}
                     {campaign.reviewComment && (
                       <p className="text-xs text-slate-600 bg-slate-50 p-4 rounded-2xl border border-slate-100 italic">
                         «{campaign.reviewComment}»

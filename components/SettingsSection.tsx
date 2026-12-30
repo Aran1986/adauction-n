@@ -7,8 +7,9 @@ interface SettingsSectionProps {
   settings: AppSettings;
   onUpdateRole: (role: UserRole) => void;
   onToggleSetting: (id: string) => void;
-  onTogglePlatform: (platform: Platform) => void;
+  onTogglePlatform: (platform: Platform, handle?: string) => void;
   onSaveSettings: () => void;
+  onResetDemoData: () => void;
 }
 
 const SettingsSection: React.FC<SettingsSectionProps> = ({
@@ -17,14 +18,26 @@ const SettingsSection: React.FC<SettingsSectionProps> = ({
   onUpdateRole,
   onToggleSetting,
   onTogglePlatform,
-  onSaveSettings
+  onSaveSettings,
+  onResetDemoData
 }) => {
   const [savedFeedback, setSavedFeedback] = useState(false);
+  const [connectingPlatform, setConnectingPlatform] = useState<Platform | null>(null);
+  const [handleInput, setHandleInput] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const handleSave = () => {
     onSaveSettings();
     setSavedFeedback(true);
     setTimeout(() => setSavedFeedback(false), 2500);
+  };
+
+  const handleConnectSubmit = (platform: Platform) => {
+    const cleanHandle = handleInput.trim();
+    if (!cleanHandle) return;
+    onTogglePlatform(platform, cleanHandle.startsWith('@') ? cleanHandle : `@${cleanHandle}`);
+    setConnectingPlatform(null);
+    setHandleInput('');
   };
 
   return (
@@ -97,47 +110,119 @@ const SettingsSection: React.FC<SettingsSectionProps> = ({
         <section>
           <h4 className="text-xs font-black text-slate-400 mb-4">اتصال شبکه‌های اجتماعی</h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {settings.connectedPlatforms.map((item) => (
-              <div
-                key={item.platform}
-                className="flex items-center justify-between p-4 border border-slate-200 rounded-2xl hover:bg-slate-50 transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-xl">{getPlatformIcon(item.platform)}</span>
-                  <div>
-                    <p className="text-xs font-black text-slate-800">{item.platform}</p>
-                    <p className="text-[10px] text-slate-400" dir="ltr">
-                      {item.connected ? item.handle || 'متصل' : 'غیرمتصل'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onTogglePlatform(item.platform)}
-                  className={`text-[11px] font-black px-3.5 py-1.5 rounded-xl transition-colors ${
-                    item.connected
-                      ? 'text-rose-600 bg-rose-50 hover:bg-rose-100'
-                      : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100'
-                  }`}
+            {settings.connectedPlatforms.map((item) => {
+              const isConnecting = connectingPlatform === item.platform;
+              return (
+                <div
+                  key={item.platform}
+                  className="p-4 border border-slate-200 rounded-2xl hover:bg-slate-50 transition-colors space-y-3"
                 >
-                  {item.connected ? 'قطع اتصال' : 'اتصال'}
-                </button>
-              </div>
-            ))}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <span className="text-xl">{getPlatformIcon(item.platform)}</span>
+                      <div>
+                        <p className="text-xs font-black text-slate-800">{item.platform}</p>
+                        <p className="text-[10px] text-slate-400" dir="ltr">
+                          {item.connected ? item.handle || 'متصل' : 'غیرمتصل'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (item.connected) {
+                          onTogglePlatform(item.platform);
+                        } else {
+                          setConnectingPlatform(isConnecting ? null : item.platform);
+                          setHandleInput(item.handle || '');
+                        }
+                      }}
+                      className={`text-[11px] font-black px-3.5 py-1.5 rounded-xl transition-colors ${
+                        item.connected
+                          ? 'text-rose-600 bg-rose-50 hover:bg-rose-100'
+                          : 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100'
+                      }`}
+                    >
+                      {item.connected ? 'قطع اتصال' : isConnecting ? 'انصراف' : 'اتصال'}
+                    </button>
+                  </div>
+
+                  {!item.connected && isConnecting && (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        placeholder="@your_handle"
+                        value={handleInput}
+                        onChange={(e) => setHandleInput(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleConnectSubmit(item.platform)}
+                        className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-indigo-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleConnectSubmit(item.platform)}
+                        className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-xs font-black hover:bg-indigo-700"
+                      >
+                        ثبت
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
+        </section>
+
+        {/* Demo Reset */}
+        <section className="p-5 rounded-3xl bg-rose-50/70 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h4 className="text-xs font-black text-rose-800">بازنشانی داده‌های دمو</h4>
+            <p className="text-[11px] text-rose-600 mt-1">
+              تمام کمپین‌ها، چت‌ها، تراکنش‌ها و تنظیمات محلی به وضعیت اولیه برمی‌گردند.
+            </p>
+          </div>
+          {confirmReset ? (
+            <div className="flex gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onResetDemoData();
+                  setConfirmReset(false);
+                }}
+                className="bg-rose-600 text-white px-4 py-2 rounded-xl text-xs font-black hover:bg-rose-700"
+              >
+                بله، بازنشانی شود
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="bg-white text-slate-600 px-4 py-2 rounded-xl text-xs font-bold border border-slate-200"
+              >
+                انصراف
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="bg-white text-rose-600 border border-rose-200 px-5 py-2.5 rounded-xl text-xs font-black hover:bg-rose-100 shrink-0"
+            >
+              بازنشانی داده‌ها
+            </button>
+          )}
         </section>
 
         <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
           {savedFeedback ? (
             <span className="text-xs font-bold text-emerald-600">✓ تنظیمات در حافظه ذخیره شد.</span>
           ) : (
-            <span className="text-[11px] text-slate-400">تغییرات به‌صورت خودکار و با زدن دکمه ذخیره ثبت می‌شوند.</span>
+            <span className="text-[11px] text-slate-400">تغییرات به‌صورت خودکار در حافظه مرورگر ذخیره می‌شوند.</span>
           )}
           <button
             onClick={handleSave}
             className="w-full sm:w-auto bg-slate-900 text-white px-8 py-3.5 rounded-2xl font-black text-xs shadow-lg hover:bg-indigo-700 transition-colors"
           >
-            بروزرسانی نهایی تنظیمات
+            ثبت و نمایش تایید
           </button>
         </div>
       </div>

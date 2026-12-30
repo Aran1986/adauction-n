@@ -268,6 +268,17 @@ const Layout: React.FC<LayoutProps> = ({
               + ثبت کمپین جدید
             </button>
           </div>
+
+          <div className="relative w-full sm:hidden">
+            <input
+              type="text"
+              placeholder="جستجو در کمپین‌ها..."
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              className="w-full bg-slate-100 border border-transparent focus:border-indigo-200 focus:bg-white rounded-xl pr-4 pl-9 py-2 text-xs outline-none transition-all"
+            />
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 opacity-40 text-xs">🔍</span>
+          </div>
         </header>
 
         <div className="p-4 sm:p-6 lg:p-8 pb-24">{children}</div>

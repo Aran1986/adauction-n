@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Layout from './components/Layout';
 import Marketplace from './components/Marketplace';
 import DeveloperPortal from './components/DeveloperPortal';
@@ -71,6 +71,13 @@ const nowFa = () =>
     minute: '2-digit'
   })}`;
 
+const generateSecureKey = (): string => {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `aa_test_${hex}`;
+};
+
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState('marketplace');
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
@@ -78,6 +85,7 @@ const App: React.FC = () => {
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [isCreateWizardOpen, setIsCreateWizardOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const [campaigns, setCampaigns] = useState<Campaign[]>(() =>
     safeReadStorage(STORAGE_KEYS.campaigns, MOCK_CAMPAIGNS)
@@ -118,10 +126,27 @@ const App: React.FC = () => {
     try { localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings)); } catch { /* ignore quota */ }
   }, [settings]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const linkedCampaignId = params.get('campaign');
+    if (linkedCampaignId && campaigns.some((c) => c.id === linkedCampaignId)) {
+      setSelectedCampaignId(linkedCampaignId);
+    }
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const showToast = (message: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToast(message);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === message ? null : prev));
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
     }, 3000);
   };
 
@@ -315,8 +340,13 @@ const App: React.FC = () => {
     const target = campaigns.find((c) => c.id === campaignId);
     if (!target) return 'کمپین یافت نشد.';
 
+    const alreadyAccepted = target.bids.some((b) => b.userId === currentUser.id && b.status === 'ACCEPTED');
+    if (alreadyAccepted) {
+      return 'پیشنهاد شما برای این کمپین قبلاً پذیرفته شده است.';
+    }
+
     const autoApprove = settings.toggles.find((t) => t.id === 'auto_approve')?.active;
-    const matchesBudgetExactly = amount === target.budget;
+    const shouldAutoApprove = Boolean(autoApprove && !target.isAuction && amount === target.budget);
 
     const newBid: Bid = {
       id: `bid-${Date.now()}`,
@@ -326,7 +356,7 @@ const App: React.FC = () => {
       amount,
       message: message.trim(),
       timestamp: nowFa(),
-      status: autoApprove && matchesBudgetExactly ? 'ACCEPTED' : 'PENDING'
+      status: shouldAutoApprove ? 'ACCEPTED' : 'PENDING'
     };
 
     setCampaigns((prev) =>
@@ -334,9 +364,9 @@ const App: React.FC = () => {
         c.id === campaignId
           ? {
               ...c,
-              status: autoApprove && matchesBudgetExactly ? DealStatus.NEGOTIATING : c.status,
-              finalPrice: autoApprove && matchesBudgetExactly ? amount : c.finalPrice,
-              influencerId: autoApprove && matchesBudgetExactly ? currentUser.id : c.influencerId,
+              status: shouldAutoApprove ? DealStatus.NEGOTIATING : c.status,
+              finalPrice: shouldAutoApprove ? amount : c.finalPrice,
+              influencerId: shouldAutoApprove ? currentUser.id : c.influencerId,
               bids: [newBid, ...c.bids]
             }
           : c
@@ -344,8 +374,10 @@ const App: React.FC = () => {
     );
 
     addNotification(
-      'ثبت پیشنهاد جدید',
-      `پیشنهاد ${amount.toLocaleString()} تومانی برای «${target.title}» ثبت شد.`,
+      shouldAutoApprove ? 'پیشنهاد پذیرفته شد' : 'ثبت پیشنهاد جدید',
+      shouldAutoApprove
+        ? `پیشنهاد هم‌قیمت بودجه برای «${target.title}» خودکار تایید و به قراردادهای هوشمند منتقل شد.`
+        : `پیشنهاد ${amount.toLocaleString()} تومانی برای «${target.title}» ثبت شد.`,
       'BID'
     );
     return null;
@@ -444,6 +476,7 @@ const App: React.FC = () => {
                 status: DealStatus.OPEN,
                 finalPrice: null,
                 submissionLink: null,
+                bids: c.bids.map((b) => (b.status === 'ACCEPTED' ? { ...b, status: 'PENDING' } : b)),
                 dispute: c.dispute ? { ...c.dispute, resolution, resolvedAt: nowFa() } : null
               }
             : c
@@ -566,16 +599,54 @@ const App: React.FC = () => {
     }));
   };
 
-  const handleTogglePlatform = (platform: Platform) => {
+  const handleResolveWithdrawal = (transactionId: string, action: 'COMPLETE' | 'CANCEL') => {
+    setCurrentUser((prev) => {
+      const targetTx = prev.wallet.transactions.find((t) => t.id === transactionId);
+      if (!targetTx || targetTx.type !== 'WITHDRAW' || targetTx.status !== 'PENDING') return prev;
+      return {
+        ...prev,
+        wallet: {
+          ...prev.wallet,
+          availableBalance: action === 'CANCEL'
+            ? prev.wallet.availableBalance + targetTx.amount
+            : prev.wallet.availableBalance,
+          transactions: prev.wallet.transactions.map((t) =>
+            t.id === transactionId
+              ? { ...t, status: action === 'COMPLETE' ? 'SUCCESS' : 'FAILED' }
+              : t
+          )
+        }
+      };
+    });
+    showToast(action === 'COMPLETE' ? 'برداشت به‌عنوان تسویه‌شده ثبت شد.' : 'برداشت لغو و مبلغ به کیف پول بازگشت.');
+  };
+
+  const handleTogglePlatform = (platform: Platform, handle?: string) => {
     setSettings((prev) => ({
       ...prev,
       connectedPlatforms: prev.connectedPlatforms.map((p) =>
         p.platform === platform
-          ? { ...p, connected: !p.connected, handle: !p.connected ? (p.handle || `@${currentUser.id}`) : p.handle }
+          ? { ...p, connected: !p.connected, handle: !p.connected ? (handle || p.handle) : '' }
           : p
       )
     }));
-    showToast(`وضعیت اتصال ${platform} تغییر کرد.`);
+    showToast(`وضعیت اتصال ${platform} بروزرسانی شد.`);
+  };
+
+  const handleResetDemoData = () => {
+    Object.values(STORAGE_KEYS).forEach((k) => {
+      try { localStorage.removeItem(k); } catch { /* ignore */ }
+    });
+    setCampaigns(MOCK_CAMPAIGNS);
+    setCurrentUser(MOCK_USER);
+    setChats([]);
+    setNotifications([]);
+    setApiKeys(DEFAULT_API_KEYS);
+    setSettings(DEFAULT_SETTINGS);
+    setFilters(EMPTY_FILTERS);
+    setSearchQuery('');
+    setSelectedCampaignId(null);
+    showToast('داده‌های دمو به حالت اولیه بازنشانی شد.');
   };
 
   const applyFilters = (list: Campaign[]) =>
@@ -707,7 +778,7 @@ const App: React.FC = () => {
           onGenerateKey={(label) => {
             const newKey: ApiKeyItem = {
               id: `key-${Date.now()}`,
-              key: `aa_test_${Math.random().toString(36).slice(2, 18)}`,
+              key: generateSecureKey(),
               label,
               date: nowFa()
             };
@@ -728,7 +799,11 @@ const App: React.FC = () => {
       )}
 
       {activeTab === 'wallet' && (
-        <WalletSection wallet={currentUser.wallet} onWalletAction={handleWalletAction} />
+        <WalletSection
+          wallet={currentUser.wallet}
+          onWalletAction={handleWalletAction}
+          onResolveWithdrawal={handleResolveWithdrawal}
+        />
       )}
 
       {activeTab === 'settings' && (
@@ -746,11 +821,13 @@ const App: React.FC = () => {
             addNotification('تنظیمات', 'پیکربندی سیستم ذخیره شد.', 'SYSTEM');
             showToast('تنظیمات با موفقیت ذخیره شد.');
           }}
+          onResetDemoData={handleResetDemoData}
         />
       )}
 
       {selectedCampaign && (
         <NegotiationModal
+          key={selectedCampaign.id}
           campaign={selectedCampaign}
           userRole={currentUser.role}
           userNiche={currentUser.niche.join(', ')}

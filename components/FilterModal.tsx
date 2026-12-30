@@ -10,9 +10,11 @@ interface FilterModalProps {
 
 const FilterModal: React.FC<FilterModalProps> = ({ currentFilters, onApply, onClose }) => {
   const [tempFilters, setTempFilters] = useState<FilterState>(currentFilters);
+  const [budgetError, setBudgetError] = useState<string | null>(null);
 
   useEffect(() => {
     setTempFilters(currentFilters);
+    setBudgetError(null);
   }, [currentFilters]);
 
   const togglePlatform = (p: Platform) => {
@@ -34,11 +36,21 @@ const FilterModal: React.FC<FilterModalProps> = ({ currentFilters, onApply, onCl
   };
 
   const handleApply = () => {
+    if (
+      tempFilters.minBudget !== null &&
+      tempFilters.maxBudget !== null &&
+      tempFilters.minBudget > tempFilters.maxBudget
+    ) {
+      setBudgetError('حداقل بودجه نمی‌تواند از حداکثر بودجه بیشتر باشد.');
+      return;
+    }
+    setBudgetError(null);
     onApply(tempFilters);
     onClose();
   };
 
   const handleReset = () => {
+    setBudgetError(null);
     setTempFilters({
       platforms: [],
       adTypes: [],
@@ -133,16 +145,22 @@ const FilterModal: React.FC<FilterModalProps> = ({ currentFilters, onApply, onCl
                   min="0"
                   placeholder="مثلاً ۱۰۰,۰۰۰,۰۰۰"
                   value={tempFilters.maxBudget ?? ''}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    setBudgetError(null);
                     setTempFilters((prev) => ({
                       ...prev,
                       maxBudget: e.target.value === '' ? null : Math.max(0, Number(e.target.value))
-                    }))
-                  }
+                    }));
+                  }}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-indigo-400 outline-none"
                 />
               </div>
             </div>
+            {budgetError && (
+              <p className="mt-2 text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                {budgetError}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
