@@ -1,306 +1,793 @@
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Layout from './components/Layout';
 import Marketplace from './components/Marketplace';
 import DeveloperPortal from './components/DeveloperPortal';
 import Dashboard from './components/Dashboard';
+import AnalyticsSection from './components/AnalyticsSection';
+import MessagesCenter from './components/MessagesCenter';
 import ProfileSection from './components/ProfileSection';
 import WalletSection from './components/WalletSection';
 import SettingsSection from './components/SettingsSection';
 import NegotiationModal from './components/NegotiationModal';
 import FilterModal from './components/FilterModal';
 import CreateCampaignWizard from './components/CreateCampaignWizard';
-import { UserRole, Campaign, Platform, AppNotification, FilterState, DealStatus, User, Transaction, Chat, Message } from './types';
-import { MOCK_USER, MOCK_CAMPAIGNS } from './constants';
+import {
+  UserRole,
+  Campaign,
+  Platform,
+  PlatformStat,
+  AppNotification,
+  FilterState,
+  DealStatus,
+  User,
+  Transaction,
+  Chat,
+  Message,
+  Bid,
+  RatingBreakdown,
+  ApiKeyItem,
+  AppSettings
+} from './types';
+import {
+  MOCK_USER,
+  MOCK_CAMPAIGNS,
+  DEFAULT_API_KEYS,
+  DEFAULT_SETTINGS,
+  getPlatformIcon,
+  getRoleLabel
+} from './constants';
+
+const STORAGE_KEYS = {
+  campaigns: 'adauction_v3_campaigns',
+  user: 'adauction_v3_user',
+  chats: 'adauction_v3_chats',
+  notifications: 'adauction_v3_notifications',
+  apiKeys: 'adauction_v3_api_keys',
+  settings: 'adauction_v3_settings'
+};
+
+function safeReadStorage<T>(key: string, fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? (JSON.parse(saved) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const EMPTY_FILTERS: FilterState = {
+  platforms: [],
+  adTypes: [],
+  minBudget: null,
+  maxBudget: null,
+  minFollowers: null,
+  isAuction: null,
+  niche: null
+};
+
+const nowFa = () =>
+  `${new Date().toLocaleDateString('fa-IR')} - ${new Date().toLocaleTimeString('fa-IR', {
+    hour: '2-digit',
+    minute: '2-digit'
+  })}`;
 
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState('marketplace');
-  const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [isCreateWizardOpen, setIsCreateWizardOpen] = useState(false);
-  
-  // Persistence Keys
-  const CAMPAIGNS_KEY = 'adauction_v2_campaigns';
-  const USER_KEY = 'adauction_v2_user';
-  const CHATS_KEY = 'adauction_v2_chats';
+  const [toast, setToast] = useState<string | null>(null);
 
-  // Global State
-  const [campaigns, setCampaigns] = useState<Campaign[]>(() => {
-    const saved = localStorage.getItem(CAMPAIGNS_KEY);
-    return saved ? JSON.parse(saved) : MOCK_CAMPAIGNS;
-  });
+  const [campaigns, setCampaigns] = useState<Campaign[]>(() =>
+    safeReadStorage(STORAGE_KEYS.campaigns, MOCK_CAMPAIGNS)
+  );
+  const [currentUser, setCurrentUser] = useState<User>(() =>
+    safeReadStorage(STORAGE_KEYS.user, MOCK_USER)
+  );
+  const [chats, setChats] = useState<Chat[]>(() =>
+    safeReadStorage(STORAGE_KEYS.chats, [])
+  );
+  const [notifications, setNotifications] = useState<AppNotification[]>(() =>
+    safeReadStorage(STORAGE_KEYS.notifications, [])
+  );
+  const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>(() =>
+    safeReadStorage(STORAGE_KEYS.apiKeys, DEFAULT_API_KEYS)
+  );
+  const [settings, setSettings] = useState<AppSettings>(() =>
+    safeReadStorage(STORAGE_KEYS.settings, DEFAULT_SETTINGS)
+  );
+  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
 
-  const [currentUser, setCurrentUser] = useState<User>(() => {
-    const saved = localStorage.getItem(USER_KEY);
-    return saved ? JSON.parse(saved) : MOCK_USER;
-  });
-
-  const [chats, setChats] = useState<Chat[]>(() => {
-    const saved = localStorage.getItem(CHATS_KEY);
-    return saved ? JSON.parse(saved) : [];
-  });
-
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [apiKeys, setApiKeys] = useState<{key: string, label: string, date: string}[]>([
-    { key: 'aa_live_4839201938bdf2819', label: 'تولید (Production)', date: '۱۴۰۲/۰۹/۱۵' }
-  ]);
-
-  const [filters, setFilters] = useState<FilterState>({
-    platforms: [],
-    adTypes: [],
-    minBudget: null,
-    maxBudget: null,
-    minFollowers: null,
-    isAuction: null,
-    niche: null
-  });
-
-  // Persistence Effects
   useEffect(() => {
-    localStorage.setItem(CAMPAIGNS_KEY, JSON.stringify(campaigns));
+    try { localStorage.setItem(STORAGE_KEYS.campaigns, JSON.stringify(campaigns)); } catch { /* ignore quota */ }
   }, [campaigns]);
-
   useEffect(() => {
-    localStorage.setItem(USER_KEY, JSON.stringify(currentUser));
+    try { localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(currentUser)); } catch { /* ignore quota */ }
   }, [currentUser]);
-
   useEffect(() => {
-    localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
+    try { localStorage.setItem(STORAGE_KEYS.chats, JSON.stringify(chats)); } catch { /* ignore quota */ }
   }, [chats]);
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEYS.notifications, JSON.stringify(notifications)); } catch { /* ignore quota */ }
+  }, [notifications]);
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEYS.apiKeys, JSON.stringify(apiKeys)); } catch { /* ignore quota */ }
+  }, [apiKeys]);
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings)); } catch { /* ignore quota */ }
+  }, [settings]);
 
-  const addNotification = (title: string, message: string, type: 'BID' | 'UPDATE' | 'SYSTEM') => {
-    setNotifications(prev => [{
-      id: `n-${Date.now()}`, title, message, type, timestamp: 'هم‌اکنون', read: false
-    }, ...prev]);
+  const showToast = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === message ? null : prev));
+    }, 3000);
   };
 
-  const updateCampaignStatus = (id: string, newStatus: DealStatus, additionalData: any = {}) => {
-    const targetCampaign = campaigns.find(c => c.id === id);
-    if (!targetCampaign) return;
+  const addNotification = (title: string, message: string, type: AppNotification['type']) => {
+    setNotifications((prev) => [
+      { id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title, message, type, timestamp: nowFa(), read: false },
+      ...prev.slice(0, 29)
+    ]);
+  };
 
-    setCampaigns(prev => prev.map(c => c.id === id ? { ...c, status: newStatus, ...additionalData } : c));
+  const applyWalletEscrowLock = (campaignTitle: string, amount: number): string | null => {
+    if (amount <= 0) return 'مبلغ قرارداد باید بیشتر از صفر باشد.';
+    if (currentUser.wallet.availableBalance < amount) {
+      return `موجودی قابل برداشت کافی نیست (${currentUser.wallet.availableBalance.toLocaleString()} تومان). ابتدا کیف پول را شارژ کنید.`;
+    }
+    const tx: Transaction = {
+      id: `t-${Date.now()}`,
+      type: 'ESCROW_LOCK',
+      amount,
+      description: `مسدودسازی وجه در امانت: ${campaignTitle}`,
+      timestamp: nowFa(),
+      status: 'SUCCESS'
+    };
+    setCurrentUser((prev) => ({
+      ...prev,
+      wallet: {
+        ...prev.wallet,
+        availableBalance: prev.wallet.availableBalance - amount,
+        escrowBalance: prev.wallet.escrowBalance + amount,
+        transactions: [tx, ...prev.wallet.transactions]
+      }
+    }));
+    addNotification('قفل وجه در امانت', `مبلغ ${amount.toLocaleString()} تومان برای «${campaignTitle}» قفل شد.`, 'SYSTEM');
+    return null;
+  };
 
-    // Logic for Wallet Updates (Simulating Backend Logic)
-    if (newStatus === DealStatus.ESCROW_LOCKED && currentUser.role === UserRole.BRAND) {
-      const amount = additionalData.finalPrice || targetCampaign.budget;
-      const transaction: Transaction = {
-        id: `t-${Date.now()}`,
-        type: 'ESCROW_LOCK',
-        amount: amount,
-        description: `مسدودسازی وجه در امانت: ${targetCampaign.title}`,
-        timestamp: new Date().toLocaleDateString('fa-IR'),
-        status: 'SUCCESS'
-      };
-      setCurrentUser(prev => ({
-        ...prev,
-        wallet: {
-          ...prev.wallet,
-          availableBalance: prev.wallet.availableBalance - amount,
-          escrowBalance: prev.wallet.escrowBalance + amount,
-          transactions: [transaction, ...prev.wallet.transactions]
-        }
-      }));
-      addNotification('تراکنش مالی', `مبلغ ${amount.toLocaleString()} تومان در امانت قفل شد.`, 'SYSTEM');
+  const updateCampaignStatus = (
+    id: string,
+    newStatus: DealStatus,
+    additionalData: Partial<Campaign> & { ratings?: RatingBreakdown; comment?: string } = {}
+  ): string | null => {
+    const target = campaigns.find((c) => c.id === id);
+    if (!target) return 'کمپین مورد نظر یافت نشد.';
+
+    if (newStatus === DealStatus.ESCROW_LOCKED) {
+      const amount = Number(additionalData.finalPrice || target.budget);
+      const lockError = applyWalletEscrowLock(target.title, amount);
+      if (lockError) return lockError;
+    }
+
+    const { ratings, comment, ...campaignFields } = additionalData;
+
+    setCampaigns((prev) =>
+      prev.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              status: newStatus,
+              ...campaignFields,
+              ...(ratings ? { ratings } : {}),
+              ...(comment ? { reviewComment: comment } : {})
+            }
+          : c
+      )
+    );
+
+    if (newStatus === DealStatus.WORK_SUBMITTED) {
+      addNotification('تحویل محتوا', `لینک محتوای کمپین «${target.title}» ثبت شد.`, 'UPDATE');
     }
 
     if (newStatus === DealStatus.COMPLETED) {
-      const amount = targetCampaign.finalPrice || targetCampaign.budget;
-      if (currentUser.role === UserRole.INFLUENCER) {
-        const transaction: Transaction = {
-          id: `t-${Date.now()}`,
-          type: 'INCOME',
-          amount: amount,
-          description: `تسویه نهایی کمپین: ${targetCampaign.title}`,
-          timestamp: new Date().toLocaleDateString('fa-IR'),
-          status: 'SUCCESS'
+      const amount = target.finalPrice || target.budget;
+      const avgNew = ratings
+        ? Number(((ratings.quality + ratings.completion + ratings.feedback) / 3).toFixed(1))
+        : 5;
+
+      const releaseTx: Transaction = {
+        id: `t-rel-${Date.now()}`,
+        type: 'ESCROW_RELEASE',
+        amount,
+        description: `آزادسازی وجه قرارداد: ${target.title}`,
+        timestamp: nowFa(),
+        status: 'SUCCESS'
+      };
+      const incomeTx: Transaction = {
+        id: `t-inc-${Date.now() + 1}`,
+        type: 'INCOME',
+        amount,
+        description: `تسویه نهایی کمپین: ${target.title}`,
+        timestamp: nowFa(),
+        status: 'SUCCESS'
+      };
+
+      setCurrentUser((prev) => {
+        const totalReviews = prev.reviewsCount;
+        const nextReviewsCount = ratings ? totalReviews + 1 : totalReviews;
+        const nextAvg = ratings
+          ? Number(((prev.averageRating * totalReviews + avgNew) / nextReviewsCount).toFixed(1))
+          : prev.averageRating;
+        const nextBreakdown: RatingBreakdown = ratings
+          ? {
+              completion: Number(((prev.ratingBreakdown.completion * totalReviews + ratings.completion) / nextReviewsCount).toFixed(1)),
+              quality: Number(((prev.ratingBreakdown.quality * totalReviews + ratings.quality) / nextReviewsCount).toFixed(1)),
+              feedback: Number(((prev.ratingBreakdown.feedback * totalReviews + ratings.feedback) / nextReviewsCount).toFixed(1))
+            }
+          : prev.ratingBreakdown;
+        const nextReviews = ratings && comment
+          ? [
+              {
+                id: `rev-${Date.now()}`,
+                brandName: prev.role === UserRole.BRAND ? prev.name : 'کارفرمای کمپین',
+                brandAvatar: prev.avatar,
+                comment,
+                rating: Math.round(avgNew),
+                timestamp: 'هم‌اکنون'
+              },
+              ...(prev.recentReviews || [])
+            ]
+          : prev.recentReviews;
+
+        const nextEscrow = Math.max(0, prev.wallet.escrowBalance - amount);
+        return {
+          ...prev,
+          averageRating: nextAvg,
+          reviewsCount: nextReviewsCount,
+          ratingBreakdown: nextBreakdown,
+          recentReviews: nextReviews,
+          wallet: {
+            ...prev.wallet,
+            escrowBalance: nextEscrow,
+            availableBalance: prev.role === UserRole.INFLUENCER ? prev.wallet.availableBalance + amount : prev.wallet.availableBalance,
+            totalEarned: prev.role === UserRole.INFLUENCER ? prev.wallet.totalEarned + amount : prev.wallet.totalEarned,
+            transactions: [
+              prev.role === UserRole.INFLUENCER ? incomeTx : releaseTx,
+              ...prev.wallet.transactions
+            ]
+          }
         };
-        setCurrentUser(prev => ({
-          ...prev,
-          wallet: {
-            ...prev.wallet,
-            availableBalance: prev.wallet.availableBalance + amount,
-            totalEarned: prev.wallet.totalEarned + amount,
-            transactions: [transaction, ...prev.wallet.transactions]
-          }
-        }));
-      } else {
-        // Brand's escrow balance decreases
-        setCurrentUser(prev => ({
-          ...prev,
-          wallet: {
-            ...prev.wallet,
-            escrowBalance: prev.wallet.escrowBalance - amount,
-          }
-        }));
-      }
-      addNotification('پایان پروژه', `قرارداد ${targetCampaign.title} با موفقیت تکمیل شد.`, 'UPDATE');
+      });
+
+      addNotification('پایان پروژه', `قرارداد «${target.title}» با موفقیت تکمیل و تسویه شد.`, 'UPDATE');
     }
+
+    return null;
+  };
+
+  const handleCancelEscrow = (campaignId: string) => {
+    const target = campaigns.find((c) => c.id === campaignId);
+    if (!target) return;
+    const refundAmount = target.finalPrice || target.budget;
+
+    setCampaigns((prev) =>
+      prev.map((c) =>
+        c.id === campaignId
+          ? {
+              ...c,
+              status: DealStatus.OPEN,
+              finalPrice: null,
+              submissionLink: null,
+              bids: c.bids.map((b) => (b.status === 'ACCEPTED' ? { ...b, status: 'PENDING' } : b))
+            }
+          : c
+      )
+    );
+
+    const tx: Transaction = {
+      id: `t-ref-${Date.now()}`,
+      type: 'ESCROW_REFUND',
+      amount: refundAmount,
+      description: `عودت وجه لغو قرارداد: ${target.title}`,
+      timestamp: nowFa(),
+      status: 'SUCCESS'
+    };
+
+    setCurrentUser((prev) => ({
+      ...prev,
+      wallet: {
+        ...prev.wallet,
+        availableBalance: prev.wallet.availableBalance + refundAmount,
+        escrowBalance: Math.max(0, prev.wallet.escrowBalance - refundAmount),
+        transactions: [tx, ...prev.wallet.transactions]
+      }
+    }));
+
+    addNotification('عودت وجه', `مبلغ ${refundAmount.toLocaleString()} تومان به کیف پول بازگردانده شد.`, 'SYSTEM');
+  };
+
+  const handlePlaceBid = (campaignId: string, amount: number, message: string): string | null => {
+    if (!amount || amount <= 0) return 'مبلغ پیشنهادی باید بیشتر از صفر باشد.';
+    if (!message.trim()) return 'لطفاً توضیح کوتاهی برای پیشنهاد خود بنویسید.';
+    const target = campaigns.find((c) => c.id === campaignId);
+    if (!target) return 'کمپین یافت نشد.';
+
+    const autoApprove = settings.toggles.find((t) => t.id === 'auto_approve')?.active;
+    const matchesBudgetExactly = amount === target.budget;
+
+    const newBid: Bid = {
+      id: `bid-${Date.now()}`,
+      userId: currentUser.id,
+      bidderName: currentUser.name,
+      bidderAvatar: currentUser.avatar,
+      amount,
+      message: message.trim(),
+      timestamp: nowFa(),
+      status: autoApprove && matchesBudgetExactly ? 'ACCEPTED' : 'PENDING'
+    };
+
+    setCampaigns((prev) =>
+      prev.map((c) =>
+        c.id === campaignId
+          ? {
+              ...c,
+              status: autoApprove && matchesBudgetExactly ? DealStatus.NEGOTIATING : c.status,
+              finalPrice: autoApprove && matchesBudgetExactly ? amount : c.finalPrice,
+              influencerId: autoApprove && matchesBudgetExactly ? currentUser.id : c.influencerId,
+              bids: [newBid, ...c.bids]
+            }
+          : c
+      )
+    );
+
+    addNotification(
+      'ثبت پیشنهاد جدید',
+      `پیشنهاد ${amount.toLocaleString()} تومانی برای «${target.title}» ثبت شد.`,
+      'BID'
+    );
+    return null;
+  };
+
+  const handleAcceptBid = (campaignId: string, bid: Bid): string | null => {
+    const target = campaigns.find((c) => c.id === campaignId);
+    if (!target) return 'کمپین یافت نشد.';
+    const lockError = applyWalletEscrowLock(target.title, bid.amount);
+    if (lockError) return lockError;
+
+    setCampaigns((prev) =>
+      prev.map((c) =>
+        c.id === campaignId
+          ? {
+              ...c,
+              status: DealStatus.ESCROW_LOCKED,
+              influencerId: bid.userId,
+              finalPrice: bid.amount,
+              bids: c.bids.map((b) => ({
+                ...b,
+                status: b.id === bid.id ? 'ACCEPTED' : 'REJECTED'
+              }))
+            }
+          : c
+      )
+    );
+
+    addNotification('پذیرش پیشنهاد', `پیشنهاد ${bid.bidderName || 'اینفلوئنسر'} پذیرفته و وارد مرحله امانت شد.`, 'UPDATE');
+    return null;
+  };
+
+  const handleRejectBid = (campaignId: string, bidId: string) => {
+    setCampaigns((prev) =>
+      prev.map((c) =>
+        c.id === campaignId
+          ? {
+              ...c,
+              bids: c.bids.map((b) => (b.id === bidId ? { ...b, status: 'REJECTED' } : b))
+            }
+          : c
+      )
+    );
+    showToast('پیشنهاد رد شد.');
+  };
+
+  const handleOpenDispute = (campaignId: string, reason: string) => {
+    const target = campaigns.find((c) => c.id === campaignId);
+    if (!target) return;
+    setCampaigns((prev) =>
+      prev.map((c) =>
+        c.id === campaignId
+          ? {
+              ...c,
+              status: DealStatus.DISPUTED,
+              dispute: {
+                reason,
+                openedBy: currentUser.role,
+                openedAt: nowFa()
+              }
+            }
+          : c
+      )
+    );
+    addNotification('ثبت اختلاف', `پرونده حل اختلاف برای «${target.title}» ایجاد شد.`, 'SYSTEM');
+  };
+
+  const handleResolveDispute = (campaignId: string, resolution: 'REFUND_BRAND' | 'RELEASE_INFLUENCER') => {
+    const target = campaigns.find((c) => c.id === campaignId);
+    if (!target) return;
+    const amount = target.finalPrice || target.budget;
+
+    if (resolution === 'REFUND_BRAND') {
+      const tx: Transaction = {
+        id: `t-dsp-ref-${Date.now()}`,
+        type: 'ESCROW_REFUND',
+        amount,
+        description: `عودت وجه با رأی حل اختلاف: ${target.title}`,
+        timestamp: nowFa(),
+        status: 'SUCCESS'
+      };
+      setCurrentUser((prev) => ({
+        ...prev,
+        wallet: {
+          ...prev.wallet,
+          availableBalance: prev.wallet.availableBalance + amount,
+          escrowBalance: Math.max(0, prev.wallet.escrowBalance - amount),
+          transactions: [tx, ...prev.wallet.transactions]
+        }
+      }));
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.id === campaignId
+            ? {
+                ...c,
+                status: DealStatus.OPEN,
+                finalPrice: null,
+                submissionLink: null,
+                dispute: c.dispute ? { ...c.dispute, resolution, resolvedAt: nowFa() } : null
+              }
+            : c
+        )
+      );
+      addNotification('رأی داوری', `مبلغ کمپین «${target.title}» به برند بازگردانده شد.`, 'UPDATE');
+    } else {
+      const tx: Transaction = {
+        id: `t-dsp-rel-${Date.now()}`,
+        type: 'INCOME',
+        amount,
+        description: `آزادسازی با رأی حل اختلاف: ${target.title}`,
+        timestamp: nowFa(),
+        status: 'SUCCESS'
+      };
+      setCurrentUser((prev) => ({
+        ...prev,
+        wallet: {
+          ...prev.wallet,
+          availableBalance: prev.wallet.availableBalance + amount,
+          totalEarned: prev.wallet.totalEarned + amount,
+          escrowBalance: Math.max(0, prev.wallet.escrowBalance - amount),
+          transactions: [tx, ...prev.wallet.transactions]
+        }
+      }));
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.id === campaignId
+            ? {
+                ...c,
+                status: DealStatus.COMPLETED,
+                dispute: c.dispute ? { ...c.dispute, resolution, resolvedAt: nowFa() } : null
+              }
+            : c
+        )
+      );
+      addNotification('رأی داوری', `مبلغ کمپین «${target.title}» به اینفلوئنسر آزاد شد.`, 'UPDATE');
+    }
+  };
+
+  const handleWalletAction = (type: 'DEPOSIT' | 'WITHDRAW', amount: number): string | null => {
+    if (type === 'WITHDRAW' && amount > currentUser.wallet.availableBalance) {
+      return 'موجودی قابل برداشت شما برای این مبلغ کافی نیست.';
+    }
+    const tx: Transaction = {
+      id: `t-${Date.now()}`,
+      type,
+      amount,
+      description: type === 'DEPOSIT' ? 'افزایش موجودی کیف پول (شبیه‌سازی)' : 'درخواست برداشت وجه از کیف پول',
+      timestamp: nowFa(),
+      status: type === 'DEPOSIT' ? 'SUCCESS' : 'PENDING'
+    };
+    setCurrentUser((prev) => ({
+      ...prev,
+      wallet: {
+        ...prev.wallet,
+        availableBalance: type === 'DEPOSIT' ? prev.wallet.availableBalance + amount : prev.wallet.availableBalance - amount,
+        transactions: [tx, ...prev.wallet.transactions]
+      }
+    }));
+    addNotification(
+      type === 'DEPOSIT' ? 'واریز وجه' : 'ثبت برداشت',
+      `تراکنش ${amount.toLocaleString()} تومانی ثبت شد.`,
+      'SYSTEM'
+    );
+    return null;
   };
 
   const handleSendMessage = (campaignId: string, text: string) => {
     const newMessage: Message = {
       id: `m-${Date.now()}`,
       senderId: currentUser.id,
-      text: text,
+      senderName: currentUser.name,
+      senderRole: currentUser.role,
+      text,
       timestamp: new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
     };
 
-    setChats(prev => {
-      const chatIndex = prev.findIndex(c => c.campaignId === campaignId);
-      if (chatIndex > -1) {
+    setChats((prev) => {
+      const idx = prev.findIndex((c) => c.campaignId === campaignId);
+      if (idx > -1) {
         const updated = [...prev];
-        updated[chatIndex] = { ...updated[chatIndex], messages: [...updated[chatIndex].messages, newMessage] };
+        updated[idx] = { ...updated[idx], messages: [...updated[idx].messages, newMessage] };
         return updated;
       }
       return [...prev, { campaignId, messages: [newMessage] }];
     });
   };
 
-  const getPlatformIcon = (p: Platform) => {
-    switch (p) {
-      case Platform.INSTAGRAM: return '📸';
-      case Platform.YOUTUBE: return '🎬';
-      case Platform.TELEGRAM: return '✈️';
-      case Platform.X: return '🐦';
-      case Platform.TIKTOK: return '📱';
-      case Platform.FACEBOOK: return '👥';
-      default: return '📢';
-    }
+  const handleRemoveFilter = (key: keyof FilterState, value?: string) => {
+    setFilters((prev) => {
+      const current = prev[key];
+      if (Array.isArray(current)) {
+        return { ...prev, [key]: value ? current.filter((item) => item !== value) : [] };
+      }
+      return { ...prev, [key]: null };
+    });
   };
 
-  const filteredCampaigns = campaigns.filter(c => {
-    const matchesSearch = c.title.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesPlatform = filters.platforms.length === 0 || filters.platforms.includes(c.platform);
-    const matchesAdType = filters.adTypes.length === 0 || filters.adTypes.includes(c.adType);
-    const matchesBudget = (filters.minBudget === null || c.budget >= filters.minBudget) &&
-                          (filters.maxBudget === null || c.budget <= filters.maxBudget);
-    const matchesFollowers = filters.minFollowers === null || c.minFollowers >= filters.minFollowers;
-    const matchesAuction = filters.isAuction === null || c.isAuction === filters.isAuction;
-    const matchesNiche = filters.niche === null || c.niche === filters.niche;
-    return matchesSearch && matchesPlatform && matchesAdType && matchesBudget && matchesFollowers && matchesAuction && matchesNiche;
-  });
+  const handleSaveProfile = (updates: {
+    name: string;
+    bio: string;
+    niche: string[];
+    platformStats: PlatformStat[];
+  }) => {
+    const totalFollowers = updates.platformStats.reduce((sum, s) => sum + s.followers, 0);
+    setCurrentUser((prev) => ({
+      ...prev,
+      ...updates,
+      followersCount: totalFollowers
+    }));
+    addNotification('بروزرسانی پروفایل', 'اطلاعات پروفایل شما ذخیره شد.', 'SYSTEM');
+    showToast('پروفایل با موفقیت ذخیره شد.');
+  };
 
-  const myDealsCampaigns = campaigns.filter(c => c.status !== DealStatus.OPEN);
-  const currentChat = selectedCampaign ? chats.find(c => c.campaignId === selectedCampaign.id) : undefined;
+  const handleToggleSetting = (id: string) => {
+    setSettings((prev) => ({
+      ...prev,
+      toggles: prev.toggles.map((t) => (t.id === id ? { ...t, active: !t.active } : t))
+    }));
+  };
+
+  const handleTogglePlatform = (platform: Platform) => {
+    setSettings((prev) => ({
+      ...prev,
+      connectedPlatforms: prev.connectedPlatforms.map((p) =>
+        p.platform === platform
+          ? { ...p, connected: !p.connected, handle: !p.connected ? (p.handle || `@${currentUser.id}`) : p.handle }
+          : p
+      )
+    }));
+    showToast(`وضعیت اتصال ${platform} تغییر کرد.`);
+  };
+
+  const applyFilters = (list: Campaign[]) =>
+    list.filter((c) => {
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch = !q || c.title.toLowerCase().includes(q) || c.description.toLowerCase().includes(q);
+      const matchesPlatform = filters.platforms.length === 0 || filters.platforms.includes(c.platform);
+      const matchesAdType = filters.adTypes.length === 0 || filters.adTypes.includes(c.adType);
+      const matchesBudget =
+        (filters.minBudget === null || c.budget >= filters.minBudget) &&
+        (filters.maxBudget === null || c.budget <= filters.maxBudget);
+      const matchesFollowers = filters.minFollowers === null || c.minFollowers >= filters.minFollowers;
+      const matchesAuction = filters.isAuction === null || c.isAuction === filters.isAuction;
+      const matchesNiche = filters.niche === null || c.niche === filters.niche;
+      return (
+        matchesSearch &&
+        matchesPlatform &&
+        matchesAdType &&
+        matchesBudget &&
+        matchesFollowers &&
+        matchesAuction &&
+        matchesNiche
+      );
+    });
+
+  const filteredMarketplace = useMemo(
+    () => applyFilters(campaigns.filter((c) => c.status === DealStatus.OPEN)),
+    [campaigns, filters, searchQuery]
+  );
+
+  const filteredMyDeals = useMemo(
+    () => applyFilters(campaigns.filter((c) => c.status !== DealStatus.OPEN)),
+    [campaigns, filters, searchQuery]
+  );
+
+  const selectedCampaign = useMemo(
+    () => (selectedCampaignId ? campaigns.find((c) => c.id === selectedCampaignId) ?? null : null),
+    [campaigns, selectedCampaignId]
+  );
+
+  const currentChat = selectedCampaign
+    ? chats.find((c) => c.campaignId === selectedCampaign.id)
+    : undefined;
+
+  const showBalance = settings.toggles.find((t) => t.id === 'show_balance')?.active ?? true;
+  const activeDealsCount = campaigns.filter((c) => c.status !== DealStatus.OPEN).length;
+  const chatsCount = chats.filter((c) => c.messages.length > 0).length;
 
   return (
-    <Layout 
-      activeTab={activeTab} 
-      setActiveTab={setActiveTab} 
-      userRole={currentUser.role}
+    <Layout
+      activeTab={activeTab}
+      setActiveTab={setActiveTab}
+      currentUser={currentUser}
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       notifications={notifications}
-      onMarkRead={(id) => setNotifications(prev => prev.map(n => n.id === id ? {...n, read: true} : n))}
+      onMarkRead={(id) =>
+        setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
+      }
+      onMarkAllRead={() =>
+        setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+      }
+      onClearNotifications={() => setNotifications([])}
       onCreateCampaign={() => setIsCreateWizardOpen(true)}
+      activeDealsCount={activeDealsCount}
+      chatsCount={chatsCount}
     >
-      {activeTab === 'dashboard' && <Dashboard user={currentUser} campaigns={campaigns} />}
-      
+      {toast && (
+        <div className="fixed bottom-6 left-6 z-[90] bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-2xl text-xs font-bold border border-white/10">
+          {toast}
+        </div>
+      )}
+
+      {activeTab === 'dashboard' && (
+        <Dashboard
+          user={currentUser}
+          campaigns={campaigns}
+          showBalance={showBalance}
+          onNavigate={setActiveTab}
+        />
+      )}
+
       {activeTab === 'marketplace' && (
-        <Marketplace 
-          campaigns={filteredCampaigns.filter(c => c.status === DealStatus.OPEN)}
+        <Marketplace
+          title="اکتشاف فرصت‌های همکاری"
+          campaigns={filteredMarketplace}
           filters={filters}
           onOpenFilters={() => setIsFilterModalOpen(true)}
-          onRemoveFilter={(key, val) => setFilters(prev => ({...prev, [key]: Array.isArray(prev[key]) ? (prev[key] as any).filter(v => v !== val) : null}))}
-          onViewDetails={setSelectedCampaign}
+          onRemoveFilter={handleRemoveFilter}
+          onClearAllFilters={() => setFilters(EMPTY_FILTERS)}
+          onViewDetails={(c) => setSelectedCampaignId(c.id)}
+          onNotify={showToast}
           getPlatformIcon={getPlatformIcon}
         />
       )}
 
       {activeTab === 'my-deals' && (
-        <Marketplace 
-          campaigns={myDealsCampaigns}
+        <Marketplace
+          title="قراردادهای هوشمند و در جریان"
+          emptyMessage="هنوز قراردادی در جریان یا مطابق فیلتر انتخابی ندارید."
+          campaigns={filteredMyDeals}
           filters={filters}
           onOpenFilters={() => setIsFilterModalOpen(true)}
-          onRemoveFilter={(key, val) => setFilters(prev => ({...prev, [key]: null}))}
-          onViewDetails={setSelectedCampaign}
+          onRemoveFilter={handleRemoveFilter}
+          onClearAllFilters={() => setFilters(EMPTY_FILTERS)}
+          onViewDetails={(c) => setSelectedCampaignId(c.id)}
+          onNotify={showToast}
           getPlatformIcon={getPlatformIcon}
         />
       )}
 
-      {activeTab === 'api-dev' && (
-        <DeveloperPortal 
-          apiKeys={apiKeys} 
-          onGenerateKey={() => {
-            const newKey = { key: `aa_test_${Math.random().toString(36).substr(2, 16)}`, label: 'تست جدید', date: 'هم‌اکنون' };
-            setApiKeys([...apiKeys, newKey]);
-            addNotification('سیستم توسعه‌دهنده', 'کلید API جدید صادر شد.', 'SYSTEM');
-          }} 
-        />
-      )}
-
-      {activeTab === 'profile' && <ProfileSection user={currentUser} />}
-
-      {activeTab === 'wallet' && <WalletSection wallet={currentUser.wallet} />}
-
-      {activeTab === 'settings' && (
-        <SettingsSection 
-          currentUser={currentUser} 
-          onUpdateRole={(newRole) => {
-            setCurrentUser(prev => ({ ...prev, role: newRole }));
-            addNotification('تغییر نقش کاربری', `نقش شما به ${newRole === UserRole.BRAND ? 'برند' : 'اینفلوئنسر'} تغییر یافت.`, 'SYSTEM');
-          }}
+      {activeTab === 'messages' && (
+        <MessagesCenter
+          campaigns={campaigns}
+          chats={chats}
+          currentUser={currentUser}
+          onSendMessage={handleSendMessage}
+          onOpenCampaign={(campaignId) => setSelectedCampaignId(campaignId)}
         />
       )}
 
       {activeTab === 'analytics' && (
-        <div className="bg-white p-16 rounded-[3rem] text-center border border-slate-100 shadow-sm animate-in zoom-in-95">
-           <div className="text-5xl mb-6">📈</div>
-           <h3 className="text-2xl font-black text-slate-800">گزارشات تحلیلی پیشرفته</h3>
-           <p className="text-slate-400 text-sm mt-4 leading-relaxed max-w-lg mx-auto">
-             در این بخش می‌توانید نرخ بازگشت سرمایه (ROI)، تعامل مخاطبان و رشد کانال‌های خود را به صورت دقیق رصد کنید.
-             <br />
-             <span className="text-indigo-600 font-bold mt-2 inline-block">داده‌ها بر اساس کمپین‌های فعال شما در حال تجمیع هستند.</span>
-           </p>
-           <div className="grid grid-cols-3 gap-6 mt-12">
-              {[
-                { label: 'نرخ تعامل (ER)', value: '۵.۴٪' },
-                { label: 'هزینه به ازای کلیک', value: '۱۲۰۰ تومان' },
-                { label: 'رشد فالوئر ماهانه', value: '+۸۵۰ نفر' }
-              ].map(stat => (
-                <div key={stat.label} className="bg-slate-50 p-6 rounded-3xl border border-slate-100">
-                  <p className="text-[10px] font-black text-slate-400 mb-2 uppercase">{stat.label}</p>
-                  <p className="text-xl font-black text-indigo-700">{stat.value}</p>
-                </div>
-              ))}
-           </div>
-        </div>
+        <AnalyticsSection campaigns={campaigns} chats={chats} user={currentUser} />
       )}
 
-      {activeTab === 'messages' && (
-        <div className="bg-white p-16 rounded-[3rem] text-center border border-slate-100 shadow-sm">
-           <div className="text-5xl mb-6">💬</div>
-           <h3 className="text-2xl font-black text-slate-800">مرکز گفتگوی هوشمند</h3>
-           <p className="text-slate-400 text-sm mt-4">شما فعلاً گفتگوی بازی ندارید. برای شروع، وارد یکی از کمپین‌ها در بازارچه شوید.</p>
-        </div>
+      {activeTab === 'api-dev' && (
+        <DeveloperPortal
+          apiKeys={apiKeys}
+          onGenerateKey={(label) => {
+            const newKey: ApiKeyItem = {
+              id: `key-${Date.now()}`,
+              key: `aa_test_${Math.random().toString(36).slice(2, 18)}`,
+              label,
+              date: nowFa()
+            };
+            setApiKeys((prev) => [newKey, ...prev]);
+            addNotification('سیستم توسعه‌دهنده', `کلید API «${label}» صادر شد.`, 'SYSTEM');
+            showToast('کلید API جدید ایجاد شد.');
+          }}
+          onDeleteKey={(id) => {
+            setApiKeys((prev) => prev.filter((k) => k.id !== id));
+            showToast('کلید API حذف شد.');
+          }}
+          onNotify={showToast}
+        />
       )}
-      
+
+      {activeTab === 'profile' && (
+        <ProfileSection user={currentUser} onSaveProfile={handleSaveProfile} />
+      )}
+
+      {activeTab === 'wallet' && (
+        <WalletSection wallet={currentUser.wallet} onWalletAction={handleWalletAction} />
+      )}
+
+      {activeTab === 'settings' && (
+        <SettingsSection
+          currentUser={currentUser}
+          settings={settings}
+          onUpdateRole={(newRole) => {
+            setCurrentUser((prev) => ({ ...prev, role: newRole }));
+            addNotification('تغییر نقش کاربری', `نقش شما به «${getRoleLabel(newRole)}» تغییر یافت.`, 'SYSTEM');
+            showToast(`نقش به ${getRoleLabel(newRole)} تغییر یافت.`);
+          }}
+          onToggleSetting={handleToggleSetting}
+          onTogglePlatform={handleTogglePlatform}
+          onSaveSettings={() => {
+            addNotification('تنظیمات', 'پیکربندی سیستم ذخیره شد.', 'SYSTEM');
+            showToast('تنظیمات با موفقیت ذخیره شد.');
+          }}
+        />
+      )}
+
       {selectedCampaign && (
-        <NegotiationModal 
-          campaign={selectedCampaign} 
+        <NegotiationModal
+          campaign={selectedCampaign}
           userRole={currentUser.role}
           userNiche={currentUser.niche.join(', ')}
           userId={currentUser.id}
-          onClose={() => setSelectedCampaign(null)} 
+          availableBalance={currentUser.wallet.availableBalance}
+          onClose={() => setSelectedCampaignId(null)}
           onUpdateStatus={updateCampaignStatus}
+          onPlaceBid={handlePlaceBid}
+          onAcceptBid={handleAcceptBid}
+          onRejectBid={handleRejectBid}
+          onCancelEscrow={handleCancelEscrow}
+          onOpenDispute={handleOpenDispute}
+          onResolveDispute={handleResolveDispute}
           chatData={currentChat}
           onSendMessage={handleSendMessage}
         />
       )}
 
       {isFilterModalOpen && (
-        <FilterModal currentFilters={filters} onApply={setFilters} onClose={() => setIsFilterModalOpen(false)} />
+        <FilterModal
+          currentFilters={filters}
+          onApply={setFilters}
+          onClose={() => setIsFilterModalOpen(false)}
+        />
       )}
 
       {isCreateWizardOpen && (
-        <CreateCampaignWizard 
-          onClose={() => setIsCreateWizardOpen(false)} 
+        <CreateCampaignWizard
+          brandId={currentUser.id}
+          onClose={() => setIsCreateWizardOpen(false)}
           onSave={(newCampaigns) => {
-            setCampaigns(prev => [...newCampaigns, ...prev]);
+            setCampaigns((prev) => [...newCampaigns, ...prev]);
             setIsCreateWizardOpen(false);
-            addNotification('انتشار آگهی', `${newCampaigns.length} کمپین جدید با موفقیت منتشر شد.`, 'SYSTEM');
-          }} 
+            setActiveTab('marketplace');
+            addNotification('انتشار آگهی', `${newCampaigns.length} کمپین جدید منتشر شد.`, 'SYSTEM');
+            showToast(`${newCampaigns.length} کمپین جدید منتشر شد.`);
+          }}
         />
       )}
     </Layout>

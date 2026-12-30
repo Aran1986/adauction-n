@@ -1,4 +1,3 @@
-
 export enum UserRole {
   INFLUENCER = 'INFLUENCER',
   BRAND = 'BRAND',
@@ -34,6 +33,8 @@ export enum DealStatus {
 export interface Message {
   id: string;
   senderId: string;
+  senderName?: string;
+  senderRole?: UserRole;
   text: string;
   timestamp: string;
   isAi?: boolean;
@@ -50,9 +51,17 @@ export interface PlatformStat {
   handle: string;
 }
 
+export type TransactionType =
+  | 'DEPOSIT'
+  | 'WITHDRAW'
+  | 'ESCROW_LOCK'
+  | 'ESCROW_RELEASE'
+  | 'ESCROW_REFUND'
+  | 'INCOME';
+
 export interface Transaction {
   id: string;
-  type: 'DEPOSIT' | 'WITHDRAW' | 'ESCROW_LOCK' | 'ESCROW_RELEASE' | 'INCOME';
+  type: TransactionType;
   amount: number;
   description: string;
   timestamp: string;
@@ -98,6 +107,25 @@ export interface User {
   wallet: Wallet;
 }
 
+export interface Bid {
+  id: string;
+  userId: string;
+  bidderName?: string;
+  bidderAvatar?: string;
+  amount: number;
+  message: string;
+  timestamp: string;
+  status?: 'PENDING' | 'ACCEPTED' | 'REJECTED';
+}
+
+export interface DisputeInfo {
+  reason: string;
+  openedBy: UserRole;
+  openedAt: string;
+  resolution?: 'REFUND_BRAND' | 'RELEASE_INFLUENCER';
+  resolvedAt?: string;
+}
+
 export interface Campaign {
   id: string;
   brandId: string;
@@ -114,9 +142,12 @@ export interface Campaign {
   isAuction: boolean;
   bids: Bid[];
   niche?: string;
-  finalPrice?: number;
-  submissionLink?: string;
+  finalPrice?: number | null;
+  submissionLink?: string | null;
   thumbnailUrl?: string;
+  dispute?: DisputeInfo | null;
+  ratings?: RatingBreakdown;
+  reviewComment?: string;
 }
 
 export interface FilterState {
@@ -129,14 +160,6 @@ export interface FilterState {
   niche: string | null;
 }
 
-export interface Bid {
-  id: string;
-  userId: string;
-  amount: number;
-  message: string;
-  timestamp: string;
-}
-
 export interface AppNotification {
   id: string;
   title: string;
@@ -144,4 +167,29 @@ export interface AppNotification {
   type: 'BID' | 'UPDATE' | 'SYSTEM';
   timestamp: string;
   read: boolean;
+}
+
+export interface ApiKeyItem {
+  id: string;
+  key: string;
+  label: string;
+  date: string;
+}
+
+export interface SettingItem {
+  id: string;
+  label: string;
+  active: boolean;
+  desc: string;
+}
+
+export interface ConnectedPlatform {
+  platform: Platform;
+  connected: boolean;
+  handle: string;
+}
+
+export interface AppSettings {
+  toggles: SettingItem[];
+  connectedPlatforms: ConnectedPlatform[];
 }
