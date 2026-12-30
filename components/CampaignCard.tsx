@@ -6,6 +6,10 @@ interface CampaignCardProps {
   campaign: Campaign;
   onViewDetails: (c: Campaign) => void;
   onNotify?: (message: string) => void;
+  isBookmarked?: boolean;
+  onToggleBookmark?: (campaignId: string) => void;
+  matchScore?: number;
+  matchReasons?: string[];
 }
 
 const getPlatformGradient = (p: Platform): string => {
@@ -20,11 +24,53 @@ const getPlatformGradient = (p: Platform): string => {
   }
 };
 
-const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onViewDetails, onNotify }) => {
+export function useCountdown(targetIso?: string) {
+  const [remaining, setRemaining] = useState<number>(() =>
+    targetIso ? Math.max(0, new Date(targetIso).getTime() - Date.now()) : 0
+  );
+
+  useEffect(() => {
+    if (!targetIso) {
+      setRemaining(0);
+      return;
+    }
+    const update = () => {
+      setRemaining(Math.max(0, new Date(targetIso).getTime() - Date.now()));
+    };
+    update();
+    const id = window.setInterval(update, 1000);
+    return () => window.clearInterval(id);
+  }, [targetIso]);
+
+  if (!targetIso) return null;
+  const expired = remaining <= 0;
+  const days = Math.floor(remaining / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((remaining / (1000 * 60 * 60)) % 24);
+  const minutes = Math.floor((remaining / (1000 * 60)) % 60);
+  const seconds = Math.floor((remaining / 1000) % 60);
+  const label = expired
+    ? 'پایان مهلت مزایده'
+    : days > 0
+      ? `${days} روز و ${hours} ساعت`
+      : `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+
+  return { expired, label };
+}
+
+const CampaignCard: React.FC<CampaignCardProps> = ({
+  campaign,
+  onViewDetails,
+  onNotify,
+  isBookmarked = false,
+  onToggleBookmark,
+  matchScore,
+  matchReasons
+}) => {
   const [imageError, setImageError] = useState(false);
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const shareMenuRef = useRef<HTMLDivElement>(null);
+  const countdown = useCountdown(campaign.isAuction && campaign.status === DealStatus.OPEN ? campaign.auctionEndsAt : undefined);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -105,21 +151,65 @@ const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onViewDetails, on
           </div>
         )}
 
-        <div className="absolute top-3 left-3 right-3 flex justify-between items-start z-10">
-          <span className="text-[10px] font-black px-3 py-1.5 rounded-xl bg-white/95 text-slate-800 shadow-sm flex items-center gap-1.5">
-            <span>{getPlatformIcon(campaign.platform)}</span>
-            <span>{campaign.platform}</span>
-          </span>
-          {campaign.niche && (
-            <span className="text-[10px] font-black px-2.5 py-1.5 rounded-xl bg-slate-900/75 text-white backdrop-blur-xs">
-              #{campaign.niche}
+        <div className="absolute top-3 left-3 right-3 flex justify-between items-start gap-2 z-10">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-black px-3 py-1.5 rounded-xl bg-white/95 text-slate-800 shadow-sm flex items-center gap-1.5">
+              <span>{getPlatformIcon(campaign.platform)}</span>
+              <span>{campaign.platform}</span>
             </span>
-          )}
+            {typeof matchScore === 'number' && (
+              <span
+                title={matchReasons?.join(' • ') || 'درصد تطابق با پروفایل شما'}
+                className={`text-[10px] font-black px-2.5 py-1.5 rounded-xl shadow-sm backdrop-blur-xs ${
+                  matchScore >= 75
+                    ? 'bg-emerald-600/95 text-white'
+                    : matchScore >= 50
+                      ? 'bg-indigo-600/95 text-white'
+                      : 'bg-slate-800/85 text-white'
+                }`}
+              >
+                تطابق {matchScore}%
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {onToggleBookmark && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleBookmark(campaign.id);
+                }}
+                className={`w-8 h-8 rounded-xl shadow-sm flex items-center justify-center text-sm transition-all ${
+                  isBookmarked
+                    ? 'bg-amber-400 text-slate-900 scale-105'
+                    : 'bg-white/90 text-slate-500 hover:text-amber-500'
+                }`}
+                title={isBookmarked ? 'حذف از نشان‌شده‌ها' : 'نشان‌گذاری کمپین'}
+                aria-label="نشان‌گذاری کمپین"
+              >
+                {isBookmarked ? '★' : '☆'}
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Countdown Overlay */}
+        {countdown && (
+          <div
+            className={`absolute bottom-2.5 right-3 px-2.5 py-1 rounded-xl text-[10px] font-black shadow-sm backdrop-blur-xs flex items-center gap-1.5 ${
+              countdown.expired ? 'bg-rose-600/95 text-white' : 'bg-slate-900/80 text-amber-300'
+            }`}
+          >
+            <span>⏳</span>
+            <span>{countdown.label}</span>
+          </div>
+        )}
       </div>
 
       <div className="p-5 flex flex-col flex-1">
-        <div className="flex flex-wrap gap-2 mb-3">
+        <div className="flex flex-wrap gap-1.5 mb-3">
           {campaign.isAuction ? (
             <span className="text-[10px] bg-amber-50 text-amber-700 px-2.5 py-1 rounded-lg border border-amber-200 font-black">
               ⚡ مزایده‌ای
@@ -132,9 +222,16 @@ const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onViewDetails, on
           <span className={`text-[10px] px-2.5 py-1 rounded-lg border font-black ${getStatusBadgeStyle(campaign.status)}`}>
             {campaign.status}
           </span>
-          <span className="text-[10px] bg-slate-50 text-slate-600 px-2.5 py-1 rounded-lg border border-slate-100 font-bold">
-            {campaign.adType}
-          </span>
+          {campaign.niche && (
+            <span className="text-[10px] bg-slate-50 text-slate-600 px-2 py-1 rounded-lg border border-slate-100 font-bold">
+              #{campaign.niche}
+            </span>
+          )}
+          {campaign.milestones && campaign.milestones.length > 0 && (
+            <span className="text-[10px] bg-violet-50 text-violet-700 px-2 py-1 rounded-lg border border-violet-200 font-bold">
+              {campaign.milestones.length} مرحله پرداخت
+            </span>
+          )}
         </div>
 
         <h3 className="font-black text-slate-800 mb-2 group-hover:text-indigo-600 transition-colors leading-snug text-base line-clamp-1">
@@ -156,10 +253,8 @@ const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onViewDetails, on
             </p>
           </div>
           <div>
-            <p className="text-[9px] text-slate-400 mb-0.5 font-bold">حداقل دنبال‌کننده</p>
-            <p className="text-sm font-black text-slate-800">
-              {campaign.minFollowers.toLocaleString()}+
-            </p>
+            <p className="text-[9px] text-slate-400 mb-0.5 font-bold">ددلاین اجرا</p>
+            <p className="text-xs font-black text-slate-700 mt-0.5">{campaign.deadline}</p>
           </div>
         </div>
 
@@ -187,9 +282,7 @@ const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onViewDetails, on
                 </span>
               </>
             ) : (
-              <span className="text-[10px] font-bold text-slate-400">
-                بدون پیشنهاد
-              </span>
+              <span className="text-[10px] font-bold text-slate-400">بدون پیشنهاد</span>
             )}
           </div>
 
@@ -208,28 +301,16 @@ const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onViewDetails, on
 
               {showShareMenu && (
                 <div className="absolute bottom-full mb-2 left-0 bg-white rounded-2xl shadow-2xl border border-slate-100 p-2 flex flex-col gap-1 z-50 min-w-[130px]">
-                  <button
-                    onClick={() => shareCampaign('copy')}
-                    className="flex items-center gap-2.5 px-3 py-2 hover:bg-slate-50 rounded-xl text-[11px] font-bold text-slate-700"
-                  >
+                  <button onClick={() => shareCampaign('copy')} className="flex items-center gap-2.5 px-3 py-2 hover:bg-slate-50 rounded-xl text-[11px] font-bold text-slate-700">
                     <span>🔗</span> کپی لینک
                   </button>
-                  <button
-                    onClick={() => shareCampaign('telegram')}
-                    className="flex items-center gap-2.5 px-3 py-2 hover:bg-slate-50 rounded-xl text-[11px] font-bold text-slate-700"
-                  >
+                  <button onClick={() => shareCampaign('telegram')} className="flex items-center gap-2.5 px-3 py-2 hover:bg-slate-50 rounded-xl text-[11px] font-bold text-slate-700">
                     <span>✈️</span> تلگرام
                   </button>
-                  <button
-                    onClick={() => shareCampaign('whatsapp')}
-                    className="flex items-center gap-2.5 px-3 py-2 hover:bg-slate-50 rounded-xl text-[11px] font-bold text-slate-700"
-                  >
+                  <button onClick={() => shareCampaign('whatsapp')} className="flex items-center gap-2.5 px-3 py-2 hover:bg-slate-50 rounded-xl text-[11px] font-bold text-slate-700">
                     <span>💬</span> واتس‌اپ
                   </button>
-                  <button
-                    onClick={() => shareCampaign('x')}
-                    className="flex items-center gap-2.5 px-3 py-2 hover:bg-slate-50 rounded-xl text-[11px] font-bold text-slate-700"
-                  >
+                  <button onClick={() => shareCampaign('x')} className="flex items-center gap-2.5 px-3 py-2 hover:bg-slate-50 rounded-xl text-[11px] font-bold text-slate-700">
                     <span>🐦</span> X (توییتر)
                   </button>
                 </div>

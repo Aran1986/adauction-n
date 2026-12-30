@@ -6,8 +6,11 @@ import {
   DealStatus,
   AdType,
   ApiKeyItem,
-  AppSettings
+  AppSettings,
+  InfluencerProfile,
+  Milestone
 } from './types';
+import { addDaysToNowISO } from './utils/jalali';
 
 export const CATEGORIES = ['تکنولوژی', 'آرایشی', 'آموزشی', 'سرگرمی', 'غذا', 'ورزشی'];
 
@@ -41,6 +44,8 @@ export const getStatusBadgeStyle = (status: DealStatus): string => {
       return 'bg-amber-50 text-amber-700 border-amber-200';
     case DealStatus.WORK_SUBMITTED:
       return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+    case DealStatus.REVISION_REQUESTED:
+      return 'bg-orange-50 text-orange-700 border-orange-200';
     case DealStatus.COMPLETED:
       return 'bg-teal-50 text-teal-700 border-teal-200';
     case DealStatus.DISPUTED:
@@ -49,6 +54,157 @@ export const getStatusBadgeStyle = (status: DealStatus): string => {
       return 'bg-slate-50 text-slate-600 border-slate-200';
   }
 };
+
+export type MilestonePresetId = 'single' | 'two_stage' | 'three_stage';
+
+export const MILESTONE_PRESETS: {
+  id: MilestonePresetId;
+  label: string;
+  desc: string;
+  stages: { title: string; percentage: number }[];
+}[] = [
+  {
+    id: 'single',
+    label: 'پرداخت یکجا (۱۰۰٪)',
+    desc: 'آزادسازی کامل پس از تایید نهایی محتوا',
+    stages: [{ title: 'تحویل و انتشار نهایی', percentage: 100 }]
+  },
+  {
+    id: 'two_stage',
+    label: 'دومرحله‌ای (۳۰٪ / ۷۰٪)',
+    desc: '۳۰٪ تایید سناریو + ۷۰٪ انتشار نهایی',
+    stages: [
+      { title: 'تحویل و تایید سناریو', percentage: 30 },
+      { title: 'انتشار و تایید نهایی محتوا', percentage: 70 }
+    ]
+  },
+  {
+    id: 'three_stage',
+    label: 'سه‌مرحله‌ای (۳۰٪ / ۴۰٪ / ۳۰۰٪)',
+    desc: 'تایید سناریو، انتشار اولیه و نگهداری ۲۴ ساعته',
+    stages: [
+      { title: 'تایید سناریو و پیش‌نویس', percentage: 30 },
+      { title: 'انتشار رسمی محتوا', percentage: 40 },
+      { title: 'نگهداری و ارائه آمار نهایی', percentage: 30 }
+    ]
+  }
+];
+
+// Clean typo in label safely below:
+MILESTONE_PRESETS[2].label = 'سه‌مرحله‌ای (۳۰٪ / ۴۰٪ / ۳۰٪)';
+
+export function buildMilestones(presetId: MilestonePresetId, totalBudget: number): Milestone[] | undefined {
+  if (presetId === 'single') return undefined;
+  const preset = MILESTONE_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return undefined;
+  let remaining = totalBudget;
+  return preset.stages.map((stage, idx) => {
+    const isLast = idx === preset.stages.length - 1;
+    const amount = isLast ? Math.max(0, remaining) : Math.round((totalBudget * stage.percentage) / 100);
+    remaining -= amount;
+    return {
+      id: `ms-${Date.now()}-${idx}`,
+      title: stage.title,
+      percentage: stage.percentage,
+      amount,
+      status: 'PENDING'
+    };
+  });
+}
+
+export const MOCK_INFLUENCERS: InfluencerProfile[] = [
+  {
+    id: 'u1',
+    name: 'علی محمدی',
+    avatar: 'https://picsum.photos/seed/u1/200',
+    bio: 'تولیدکننده محتوا در حوزه تکنولوژی و لایف‌استایل. بررسی تخصصی گجت‌ها و آموزش ترفندهای موبایل.',
+    isVerified: true,
+    platformStats: [
+      { platform: Platform.INSTAGRAM, followers: 85000, handle: '@ali_tech' },
+      { platform: Platform.YOUTUBE, followers: 45000, handle: 'AliMohammadiTV' },
+      { platform: Platform.TELEGRAM, followers: 20000, handle: '@ali_tech_channel' }
+    ],
+    niche: ['تکنولوژی', 'آموزشی'],
+    averageRating: 4.8,
+    reviewsCount: 24,
+    baseRate: 28000000,
+    responseTime: 'کمتر از ۲ ساعت',
+    completedCampaigns: 31,
+    engagementRate: 6.2
+  },
+  {
+    id: 'inf-10',
+    name: 'سارا رضایی',
+    avatar: 'https://picsum.photos/seed/sara/200',
+    bio: 'کارشناس زیبایی، روتین پوستی و تولید ریلزهای آموزشی با نرخ تعامل بالا.',
+    isVerified: true,
+    platformStats: [
+      { platform: Platform.INSTAGRAM, followers: 140000, handle: '@sara_beauty' },
+      { platform: Platform.TIKTOK, followers: 60000, handle: '@sarabeauty.ir' }
+    ],
+    niche: ['آرایشی', 'سرگرمی'],
+    averageRating: 4.9,
+    reviewsCount: 42,
+    baseRate: 42000000,
+    responseTime: 'کمتر از ۱ ساعت',
+    completedCampaigns: 54,
+    engagementRate: 7.4
+  },
+  {
+    id: 'inf-11',
+    name: 'مهدی کریمی',
+    avatar: 'https://picsum.photos/seed/mehdi/200',
+    bio: 'بررسی دوربین موبایل، تجهیزات تولید محتوا و آنباکسینگ حرفه‌ای برای برندهای دیجیتال.',
+    isVerified: true,
+    platformStats: [
+      { platform: Platform.YOUTUBE, followers: 95000, handle: 'MehdiGear' },
+      { platform: Platform.INSTAGRAM, followers: 72000, handle: '@mehdi_gear' }
+    ],
+    niche: ['تکنولوژی'],
+    averageRating: 4.7,
+    reviewsCount: 19,
+    baseRate: 36000000,
+    responseTime: 'کمتر از ۴ ساعت',
+    completedCampaigns: 23,
+    engagementRate: 5.8
+  },
+  {
+    id: 'inf-12',
+    name: 'نگار حسینی',
+    avatar: 'https://picsum.photos/seed/negar/200',
+    bio: 'مربی تغذیه ورزشی، مجری پادکست سلامت و تولیدکننده محتوای تمرین خانگی.',
+    isVerified: false,
+    platformStats: [
+      { platform: Platform.YOUTUBE, followers: 32000, handle: 'NegarFit' },
+      { platform: Platform.TELEGRAM, followers: 18000, handle: '@negar_fit' }
+    ],
+    niche: ['ورزشی', 'غذا'],
+    averageRating: 4.6,
+    reviewsCount: 12,
+    baseRate: 18000000,
+    responseTime: 'کمتر از ۶ ساعت',
+    completedCampaigns: 15,
+    engagementRate: 6.9
+  },
+  {
+    id: 'inf-13',
+    name: 'امیر نوری',
+    avatar: 'https://picsum.photos/seed/amir/200',
+    bio: 'فودبلاگر و منتقد رستوران با ویدیوهای کوتاه پربازدید در اینستاگرام و تیک‌تاک.',
+    isVerified: false,
+    platformStats: [
+      { platform: Platform.INSTAGRAM, followers: 110000, handle: '@amir_tastes' },
+      { platform: Platform.TIKTOK, followers: 85000, handle: '@amirtastes' }
+    ],
+    niche: ['غذا', 'سرگرمی'],
+    averageRating: 4.5,
+    reviewsCount: 16,
+    baseRate: 25000000,
+    responseTime: 'کمتر از ۳ ساعت',
+    completedCampaigns: 20,
+    engagementRate: 8.1
+  }
+];
 
 export const MOCK_USER: User = {
   id: 'u1',
@@ -81,7 +237,7 @@ export const MOCK_USER: User = {
         type: 'ESCROW_LOCK',
         amount: 35000000,
         description: 'واریز به امانت برای کمپین Z-Phone',
-        timestamp: '۱۴۰۴/۱۰/۱۲ - ۱۴:۳۰',
+        timestamp: '۱۴۰۵/۱۰/۱۲ - ۱۴:۳۰',
         status: 'SUCCESS'
       },
       {
@@ -89,7 +245,7 @@ export const MOCK_USER: User = {
         type: 'INCOME',
         amount: 15000000,
         description: 'آزادسازی وجه کمپین تِک‌نو',
-        timestamp: '۱۴۰۴/۱۰/۰۵ - ۰۹:۱۵',
+        timestamp: '۱۴۰۵/۱۰/۰۵ - ۰۹:۱۵',
         status: 'SUCCESS'
       },
       {
@@ -97,7 +253,7 @@ export const MOCK_USER: User = {
         type: 'WITHDRAW',
         amount: 5000000,
         description: 'درخواست برداشت وجه از کیف پول',
-        timestamp: '۱۴۰۴/۱۰/۱۵ - ۱۸:۰۰',
+        timestamp: '۱۴۰۵/۱۰/۱۵ - ۱۸:۰۰',
         status: 'PENDING'
       },
       {
@@ -105,7 +261,7 @@ export const MOCK_USER: User = {
         type: 'DEPOSIT',
         amount: 2000000,
         description: 'افزایش موجودی ناموفق (خطای بانکی)',
-        timestamp: '۱۴۰۴/۱۰/۱۸ - ۱۱:۲۰',
+        timestamp: '۱۴۰۵/۱۰/۱۸ - ۱۱:۲۰',
         status: 'FAILED'
       }
     ]
@@ -132,11 +288,13 @@ export const MOCK_CAMPAIGNS: Campaign[] = [
     platform: Platform.INSTAGRAM,
     adType: AdType.REELS,
     minFollowers: 50000,
-    deadline: '۱۴۰۵/۰۲/۲۵',
-    expirationDate: '۱۴۰۵/۰۳/۱۰',
+    deadline: '۱۴۰۵/۱۱/۲۵',
+    expirationDate: '۱۴۰۵/۱۲/۱۰',
+    auctionEndsAt: addDaysToNowISO(3),
     status: DealStatus.OPEN,
     isAuction: true,
     niche: 'تکنولوژی',
+    feePercent: 5,
     bids: [
       {
         id: 'bid-1',
@@ -145,7 +303,7 @@ export const MOCK_CAMPAIGNS: Campaign[] = [
         bidderAvatar: 'https://picsum.photos/seed/sara/80',
         amount: 45000000,
         message: 'ریلز آنباکس با نورپردازی استودیویی و تدوین حرفه‌ای ظرف ۴ روز کاری.',
-        timestamp: '۱۴۰۵/۰۱/۱۲ - ۱۱:۲۰',
+        timestamp: '۱۴۰۵/۱۰/۰۱ - ۱۱:۲۰',
         status: 'PENDING'
       },
       {
@@ -155,7 +313,7 @@ export const MOCK_CAMPAIGNS: Campaign[] = [
         bidderAvatar: 'https://picsum.photos/seed/mehdi/80',
         amount: 48000000,
         message: 'مقایسه عملی دوربین Z-Phone در شب همراه با ۳ استوری پشتیبان.',
-        timestamp: '۱۴۰۵/۰۱/۱۳ - ۱۶:۴۵',
+        timestamp: '۱۴۰۵/۱۰/۰۲ - ۱۶:۴۵',
         status: 'PENDING'
       }
     ]
@@ -169,11 +327,12 @@ export const MOCK_CAMPAIGNS: Campaign[] = [
     platform: Platform.TELEGRAM,
     adType: AdType.STORY,
     minFollowers: 10000,
-    deadline: '۱۴۰۵/۰۲/۱۰',
-    expirationDate: '۱۴۰۵/۰۲/۲۰',
+    deadline: '۱۴۰۵/۱۱/۱۰',
+    expirationDate: '۱۴۰۵/۱۱/۲۰',
     status: DealStatus.OPEN,
     isAuction: false,
     niche: 'آموزشی',
+    feePercent: 5,
     bids: []
   },
   {
@@ -185,13 +344,18 @@ export const MOCK_CAMPAIGNS: Campaign[] = [
     platform: Platform.YOUTUBE,
     adType: AdType.VIDEO,
     minFollowers: 25000,
-    deadline: '۱۴۰۵/۰۳/۰۵',
-    expirationDate: '۱۴۰۵/۰۳/۲۰',
+    deadline: '۱۴۰۵/۱۲/۰۵',
+    expirationDate: '۱۴۰۵/۱۲/۲۰',
     status: DealStatus.ESCROW_LOCKED,
     influencerId: 'u1',
     finalPrice: 35000000,
     isAuction: true,
     niche: 'آرایشی',
+    feePercent: 5,
+    milestones: [
+      { id: 'ms-c3-1', title: 'تحویل و تایید سناریو', percentage: 30, amount: 10500000, status: 'APPROVED' },
+      { id: 'ms-c3-2', title: 'انتشار و تایید نهایی محتوا', percentage: 70, amount: 24500000, status: 'PENDING' }
+    ],
     bids: [
       {
         id: 'bid-3',
@@ -200,7 +364,7 @@ export const MOCK_CAMPAIGNS: Campaign[] = [
         bidderAvatar: 'https://picsum.photos/seed/u1/80',
         amount: 35000000,
         message: 'اجرای بررسی کامل با لینک UTM اختصاصی و گزارش آمار پس از ۷۲ ساعت.',
-        timestamp: '۱۴۰۵/۰۱/۱۰ - ۰۹:۰۰',
+        timestamp: '۱۴۰۵/۱۰/۰۱ - ۰۹:۰۰',
         status: 'ACCEPTED'
       }
     ]
@@ -214,11 +378,41 @@ export const MOCK_CAMPAIGNS: Campaign[] = [
     platform: Platform.YOUTUBE,
     adType: AdType.PODCAST,
     minFollowers: 10000,
-    deadline: '۱۴۰۵/۰۱/۲۸',
-    expirationDate: '۱۴۰۵/۰۲/۱۰',
+    deadline: '۱۴۰۵/۱۱/۲۸',
+    expirationDate: '۱۴۰۵/۱۲/۱۰',
     status: DealStatus.OPEN,
     isAuction: false,
     niche: 'ورزشی',
+    feePercent: 5,
+    bids: []
+  },
+  {
+    id: 'c5',
+    brandId: 'b5',
+    title: 'معرفی اپلیکیشن آموزش زبان هوشمند',
+    description: 'تولید ریلز کوتاه معرفی ویژگی مکالمه تعاملی و کد تخفیف اشتراک سه‌ماهه.',
+    budget: 24000000,
+    platform: Platform.INSTAGRAM,
+    adType: AdType.REELS,
+    minFollowers: 20000,
+    deadline: '۱۴۰۵/۱۰/۲۵',
+    expirationDate: '۱۴۰۵/۱۱/۰۱',
+    status: DealStatus.COMPLETED,
+    influencerId: 'u1',
+    finalPrice: 24000000,
+    submissionLink: 'https://instagram.com/reel/adauction-demo',
+    isAuction: false,
+    niche: 'آموزشی',
+    feePercent: 5,
+    ratings: { completion: 5, quality: 5, feedback: 4 },
+    reviewComment: 'بازخورد فوق‌العاده، نرخ کلیک از انتظار ما بالاتر بود.',
+    metrics: {
+      views: 128000,
+      clicks: 4320,
+      conversions: 215,
+      revenue: 64500000,
+      updatedAt: '۱۴۰۵/۱۰/۱۰'
+    },
     bids: []
   }
 ];
@@ -228,11 +422,12 @@ export const DEFAULT_API_KEYS: ApiKeyItem[] = [
     id: 'key-1',
     key: 'aa_live_4839201938bdf2819',
     label: 'تولید (Production)',
-    date: '۱۴۰۴/۰۹/۱۵'
+    date: '۱۴۰۵/۰۹/۱۵'
   }
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  platformFeePercent: 5,
   toggles: [
     {
       id: '2fa',

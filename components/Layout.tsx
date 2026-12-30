@@ -16,6 +16,8 @@ interface LayoutProps {
   onCreateCampaign: () => void;
   activeDealsCount: number;
   chatsCount: number;
+  influencersCount?: number;
+  pendingAdminCount?: number;
 }
 
 const Layout: React.FC<LayoutProps> = ({
@@ -31,7 +33,9 @@ const Layout: React.FC<LayoutProps> = ({
   onClearNotifications,
   onCreateCampaign,
   activeDealsCount,
-  chatsCount
+  chatsCount,
+  influencersCount,
+  pendingAdminCount
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -41,10 +45,12 @@ const Layout: React.FC<LayoutProps> = ({
   const menuItems = [
     { id: 'dashboard', label: 'پیشخوان مدیریتی', icon: '💎', desc: 'آمار واقعی، وضعیت قراردادها و خلاصه مالی.' },
     { id: 'marketplace', label: 'بازارچه کمپین‌ها', icon: '🛒', desc: 'جستجو و فیلتر آگهی‌های باز.' },
+    { id: 'influencers', label: 'دایرکتوری اینفلوئنسرها', icon: '🌟', desc: 'جستجو، مقایسه و دعوت مستقیم به همکاری.', badge: influencersCount },
     { id: 'my-deals', label: 'قراردادهای هوشمند', icon: '📝', desc: 'مدیریت اسکرو، تحویل و اختلاف‌ها.', badge: activeDealsCount },
     { id: 'messages', label: 'مرکز گفتگو', icon: '💬', desc: 'مدیریت تمام گفتگوهای کمپین‌ها.', badge: chatsCount },
     { id: 'analytics', label: 'گزارشات تحلیلی', icon: '📊', desc: 'تحلیل داده‌محور پلتفرم‌ها و حوزه‌ها.' },
     { id: 'wallet', label: 'کیف پول و امانت', icon: '💳', desc: 'واریز، برداشت و تاریخچه تراکنش‌ها.' },
+    { id: 'admin-panel', label: 'پنل مدیریت و داوری', icon: '🛡️', desc: 'حل اختلاف‌ها، تایید برداشت‌ها و تیک آبی.', badge: pendingAdminCount },
     { id: 'api-dev', label: 'سرویس‌های API', icon: '🚀', desc: 'مدیریت کلیدها و مستندات فنی.' },
     { id: 'profile', label: 'پروفایل حرفه‌ای', icon: '✨', desc: 'ویرایش مشخصات، شبکه‌ها و نظرات.' },
     { id: 'settings', label: 'پیکربندی سیستم', icon: '⚙️', desc: 'تغییر نقش کاربری و تنظیمات.' }

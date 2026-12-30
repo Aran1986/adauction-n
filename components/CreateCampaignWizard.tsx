@@ -1,10 +1,23 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Platform, AdType, DealStatus, Campaign } from '../types';
-import { CATEGORIES, getPlatformIcon } from '../constants';
-import { generateCampaignDescription } from '../services/geminiService';
+import {
+  CATEGORIES,
+  MILESTONE_PRESETS,
+  MilestonePresetId,
+  buildMilestones,
+  getPlatformIcon
+} from '../constants';
+import {
+  estimateCampaignPrice,
+  generateCampaignDescription,
+  PriceEstimateResult
+} from '../services/geminiService';
+import JalaliDatePicker from './JalaliDatePicker';
+import { addDaysToNowISO, formatJalali, getTodayJalali, jalaliToEndOfDayISO } from '../utils/jalali';
 
 interface CreateCampaignWizardProps {
   brandId: string;
+  platformFeePercent: number;
   onClose: () => void;
   onSave: (campaigns: Campaign[]) => void;
 }
@@ -37,7 +50,19 @@ const getAdTypeIcon = (t: AdType) => {
   }
 };
 
-const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, onClose, onSave }) => {
+const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({
+  brandId,
+  platformFeePercent,
+  onClose,
+  onSave
+}) => {
+  const today = getTodayJalali();
+  const defaultDeadline = formatJalali({
+    jy: today.jm === 12 ? today.jy + 1 : today.jy,
+    jm: today.jm === 12 ? 1 : today.jm + 1,
+    jd: Math.min(28, today.jd)
+  });
+
   const [step, setStep] = useState(1);
   const [baseData, setBaseData] = useState({
     title: '',
@@ -45,16 +70,20 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
     targetAudience: '',
     niche: CATEGORIES[0],
     isAuction: false,
+    auctionDays: 3,
+    milestonePreset: 'single' as MilestonePresetId,
     thumbnailUrl: '',
     platforms: [] as Platform[],
     adTypes: [] as AdType[],
     globalBudget: 5000000,
     globalFollowers: 10000,
-    globalDeadline: '۱۴۰۵/۰۳/۰۱'
+    globalDeadline: defaultDeadline
   });
 
   const [batchItems, setBatchItems] = useState<BatchCampaignInput[]>([]);
   const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
+  const [isEstimatingPrice, setIsEstimatingPrice] = useState(false);
+  const [priceEstimate, setPriceEstimate] = useState<PriceEstimateResult | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [thumbPreviewError, setThumbPreviewError] = useState(false);
@@ -135,6 +164,25 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
     }
   };
 
+  const handleEstimatePrice = async () => {
+    setAiError(null);
+    setIsEstimatingPrice(true);
+    try {
+      const est = await estimateCampaignPrice({
+        title: baseData.title.trim(),
+        platform: baseData.platforms[0] || Platform.INSTAGRAM,
+        adType: baseData.adTypes[0] || AdType.REELS,
+        niche: baseData.niche,
+        minFollowers: Math.max(1000, baseData.globalFollowers)
+      });
+      setPriceEstimate(est);
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : 'خطا در تخمین هوشمند قیمت.');
+    } finally {
+      setIsEstimatingPrice(false);
+    }
+  };
+
   const nextStep = () => {
     setFormError(null);
     if (step === 1) {
@@ -179,6 +227,9 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
 
   const handleFinalSave = () => {
     const cleanThumb = baseData.thumbnailUrl.trim();
+    const auctionEndsAt = baseData.isAuction
+      ? addDaysToNowISO(Math.max(1, baseData.auctionDays))
+      : undefined;
     const finalCampaigns: Campaign[] = batchItems.map((item, idx) => ({
       id: `c-${Date.now()}-${idx}`,
       brandId,
@@ -191,11 +242,14 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
       adType: item.adType,
       minFollowers: item.minFollowers,
       deadline: item.deadline.trim() || baseData.globalDeadline,
-      expirationDate: item.deadline.trim() || baseData.globalDeadline,
+      expirationDate: jalaliToEndOfDayISO(item.deadline) ? item.deadline : baseData.globalDeadline,
+      auctionEndsAt,
       status: DealStatus.OPEN,
       isAuction: baseData.isAuction,
       bids: [],
       niche: baseData.niche,
+      feePercent: platformFeePercent,
+      milestones: buildMilestones(baseData.milestonePreset, item.budget),
       thumbnailUrl: cleanThumb && /^https?:\/\//i.test(cleanThumb) ? cleanThumb : undefined
     }));
     onSave(finalCampaigns);
@@ -229,7 +283,7 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
           <div className="flex justify-between items-center mb-6">
             <div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-800">ایجاد کمپین هوشمند</h2>
-              <p className="text-xs text-slate-400 mt-1">ساخت تکی یا دسته‌ای آگهی همراه با تولید خودکار بریف</p>
+              <p className="text-xs text-slate-400 mt-1">ساخت تکی یا دسته‌ای همراه با تقویم شمسی، مراحل پرداخت و تخمین قیمت AI</p>
             </div>
             <button
               onClick={onClose}
@@ -302,23 +356,53 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <label className="text-xs font-bold text-slate-700">توضیحات بریف</label>
-                  <button
-                    type="button"
-                    onClick={handleGenerateBrief}
-                    disabled={isGeneratingBrief}
-                    className="text-xs font-black bg-slate-900 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center gap-2"
-                  >
-                    <span>{isGeneratingBrief ? '⏳' : '✨'}</span>
-                    <span>{isGeneratingBrief ? 'در حال نگارش...' : 'تولید بریف با هوش مصنوعی'}</span>
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleEstimatePrice}
+                      disabled={isEstimatingPrice}
+                      className="text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200 px-3.5 py-2 rounded-xl hover:bg-indigo-100 transition-colors disabled:opacity-50"
+                    >
+                      {isEstimatingPrice ? '⏳ در حال تخمین...' : '💡 تخمین قیمت منصفانه (AI)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGenerateBrief}
+                      disabled={isGeneratingBrief}
+                      className="text-xs font-black bg-slate-900 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                    >
+                      <span>{isGeneratingBrief ? '⏳' : '✨'}</span>
+                      <span>{isGeneratingBrief ? 'در حال نگارش...' : 'تولید بریف با AI'}</span>
+                    </button>
+                  </div>
                 </div>
+
                 {aiError && (
                   <p className="text-xs text-rose-600 font-bold mb-2 bg-rose-50 px-3 py-2 rounded-xl border border-rose-100">
                     {aiError}
                   </p>
                 )}
+
+                {priceEstimate && (
+                  <div className="mb-3 p-4 rounded-2xl bg-indigo-50 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <p className="text-xs font-black text-indigo-900">
+                        بازه پیشنهادی: {priceEstimate.minPrice.toLocaleString()} تا {priceEstimate.maxPrice.toLocaleString()} تومان
+                      </p>
+                      <p className="text-[11px] text-indigo-700">{priceEstimate.reasoning}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setBaseData((prev) => ({ ...prev, globalBudget: priceEstimate.recommendedPrice }))}
+                      className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-[11px] font-black shrink-0 hover:bg-indigo-700"
+                    >
+                      اعمال {priceEstimate.recommendedPrice.toLocaleString()}
+                    </button>
+                  </div>
+                )}
+
                 <textarea
-                  rows={5}
+                  rows={4}
                   placeholder="جزئیات سناریو، نکات کلیدی، لحن محتوا و اهداف کمپین را بنویسید یا از دکمه هوش مصنوعی استفاده کنید..."
                   value={baseData.description}
                   onChange={(e) => setBaseData({ ...baseData, description: e.target.value })}
@@ -335,9 +419,7 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
                     className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-300 outline-none"
                   >
                     {CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
+                      <option key={cat} value={cat}>{cat}</option>
                     ))}
                   </select>
                 </div>
@@ -371,6 +453,26 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
                 </div>
               </div>
 
+              {baseData.isAuction && (
+                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-black text-amber-900">مدت زمان اعتبار مزایده</p>
+                    <p className="text-[11px] text-amber-700">پس از پایان شمارش معکوس، ارسال پیشنهاد جدید بسته می‌شود.</p>
+                  </div>
+                  <select
+                    value={baseData.auctionDays}
+                    onChange={(e) => setBaseData({ ...baseData, auctionDays: Number(e.target.value) })}
+                    className="bg-white border border-amber-200 rounded-xl px-4 py-2 text-xs font-black text-amber-900 outline-none"
+                  >
+                    <option value={1}>۱ روز</option>
+                    <option value={2}>۲ روز</option>
+                    <option value={3}>۳ روز</option>
+                    <option value={5}>۵ روز</option>
+                    <option value={7}>۷ روز</option>
+                  </select>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-2">بودجه پایه هر واحد (تومان) *</label>
@@ -392,15 +494,33 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
                     className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-indigo-300"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-2">ددلاین پیشنهادی</label>
-                  <input
-                    type="text"
-                    placeholder="مثلاً ۱۴۰۵/۰۳/۱۵"
-                    value={baseData.globalDeadline}
-                    onChange={(e) => setBaseData({ ...baseData, globalDeadline: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-indigo-300"
-                  />
+                <JalaliDatePicker
+                  label="ددلاین اجرا (تقویم شمسی)"
+                  value={baseData.globalDeadline}
+                  onChange={(d) => setBaseData({ ...baseData, globalDeadline: d })}
+                  disablePast
+                />
+              </div>
+
+              {/* Milestone template */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-2">برنامه پرداخت (Milestones)</label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {MILESTONE_PRESETS.map((preset) => (
+                    <button
+                      type="button"
+                      key={preset.id}
+                      onClick={() => setBaseData({ ...baseData, milestonePreset: preset.id })}
+                      className={`p-3.5 rounded-2xl border-2 text-right transition-all ${
+                        baseData.milestonePreset === preset.id
+                          ? 'border-indigo-600 bg-indigo-50'
+                          : 'border-slate-100 bg-slate-50 hover:border-slate-300'
+                      }`}
+                    >
+                      <p className="text-xs font-black text-slate-800">{preset.label}</p>
+                      <p className="text-[10px] text-slate-500 mt-1">{preset.desc}</p>
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -421,7 +541,7 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
                   <div className="mt-3">
                     {thumbPreviewError ? (
                       <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 font-bold">
-                        بارگذاری پیش‌نمایش تصویر ناموفق بود؛ لینک را بررسی کنید (در صورت انتشار، کاور پیش‌فرض نمایش داده می‌شود).
+                        بارگذاری پیش‌نمایش تصویر ناموفق بود؛ لینک را بررسی کنید.
                       </p>
                     ) : (
                       <img
@@ -477,7 +597,7 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
                 {baseData.platforms.length === 0 ? (
                   <div className="p-8 text-center bg-slate-50 rounded-2xl border-2 border-dashed border-slate-200">
                     <p className="text-xs font-bold text-slate-400">
-                      ابتدا حداقل یک پلتفرم را از بالا انتخاب کنید تا فرمت‌های مجاز نمایش داده شوند.
+                      ابتدا حداقل یک پلتفرم را انتخاب کنید تا فرمت‌های مجاز نمایش داده شوند.
                     </p>
                   </div>
                 ) : (
@@ -535,15 +655,13 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {batchItems.map((item, idx) => (
                   <div key={`${item.platform}-${item.adType}`} className="bg-slate-50 p-5 rounded-3xl border border-slate-200/80 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <span className="w-10 h-10 bg-white rounded-xl flex items-center justify-center text-xl shadow-xs">
-                          {getPlatformIcon(item.platform)}
-                        </span>
-                        <div>
-                          <h5 className="text-xs font-black text-slate-800">{item.platform} — {item.adType}</h5>
-                          <p className="text-[10px] text-slate-400 font-bold">واحد شماره {idx + 1}</p>
-                        </div>
+                    <div className="flex items-center gap-3">
+                      <span className="w-10 h-10 bg-white rounded-xl flex items-center justify-center text-xl shadow-xs">
+                        {getPlatformIcon(item.platform)}
+                      </span>
+                      <div>
+                        <h5 className="text-xs font-black text-slate-800">{item.platform} — {item.adType}</h5>
+                        <p className="text-[10px] text-slate-400 font-bold">واحد شماره {idx + 1}</p>
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
@@ -576,6 +694,16 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
                         />
                       </div>
                     </div>
+                    <JalaliDatePicker
+                      label="ددلاین این واحد"
+                      value={item.deadline}
+                      onChange={(d) => {
+                        const updated = [...batchItems];
+                        updated[idx] = { ...updated[idx], deadline: d };
+                        setBatchItems(updated);
+                      }}
+                      disablePast
+                    />
                   </div>
                 ))}
               </div>
@@ -590,9 +718,9 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
               <div>
                 <h3 className="text-2xl font-black text-slate-800 mb-2">آماده انتشار</h3>
                 <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-                  با تایید نهایی، <span className="font-black text-indigo-600">{batchItems.length} کمپین</span> با برچسب حوزه{' '}
-                  <span className="font-black text-slate-700">{baseData.niche}</span> و نوع{' '}
-                  <span className="font-black text-slate-700">{baseData.isAuction ? 'مزایده‌ای' : 'قیمت ثابت'}</span> منتشر می‌شود.
+                  با تایید نهایی، <span className="font-black text-indigo-600">{batchItems.length} کمپین</span> با حوزه{' '}
+                  <span className="font-black text-slate-700">{baseData.niche}</span> و کارمزد پلتفرم{' '}
+                  <span className="font-black text-slate-700">{platformFeePercent}%</span> منتشر می‌شود.
                 </p>
               </div>
               <div className="max-w-md mx-auto bg-slate-50 p-6 rounded-3xl border border-slate-100 space-y-3 text-xs">
@@ -601,8 +729,16 @@ const CreateCampaignWizard: React.FC<CreateCampaignWizardProps> = ({ brandId, on
                   <span className="font-black text-slate-800">{batchItems.length} مورد</span>
                 </div>
                 <div className="flex justify-between pb-3 border-b border-slate-200">
-                  <span className="font-bold text-slate-500">نوع قیمت‌گذاری</span>
-                  <span className="font-black text-slate-800">{baseData.isAuction ? '⚡ مزایده‌ای' : '💎 ثابت'}</span>
+                  <span className="font-bold text-slate-500">مدل قیمت‌گذاری</span>
+                  <span className="font-black text-slate-800">
+                    {baseData.isAuction ? `⚡ مزایده (${baseData.auctionDays} روز)` : '💎 ثابت'}
+                  </span>
+                </div>
+                <div className="flex justify-between pb-3 border-b border-slate-200">
+                  <span className="font-bold text-slate-500">برنامه پرداخت</span>
+                  <span className="font-black text-slate-800">
+                    {MILESTONE_PRESETS.find((m) => m.id === baseData.milestonePreset)?.label}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="font-bold text-slate-500">جمع کل بودجه</span>

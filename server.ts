@@ -160,6 +160,142 @@ ${
   }
 });
 
+app.post('/api/ai/price-estimate', async (req, res) => {
+  try {
+    const platform = typeof req.body?.platform === 'string' ? req.body.platform.trim() : 'اینستاگرام';
+    const adType = typeof req.body?.adType === 'string' ? req.body.adType.trim() : 'پست';
+    const niche = typeof req.body?.niche === 'string' ? req.body.niche.trim() : 'عمومی';
+    const minFollowers = Math.max(0, Number(req.body?.minFollowers) || 10000);
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+
+    const ai = getAiClient();
+    const prompt = `
+به‌عنوان کارشناس قیمت‌گذاری بازار اینفلوئنسر مارکتینگ ایران (واحد: تومان)، یک بازه قیمت منصفانه و رقابتی برای این کمپین پیشنهاد بده:
+${title ? `عنوان: ${title}` : ''}
+پلتفرم: ${platform}
+فرمت محتوا: ${adType}
+حوزه (Niche): ${niche}
+حداقل دنبال‌کننده: ${minFollowers.toLocaleString('en-US')}
+
+مقادیر عددی را بر حسب تومان و واقع‌بینانه برگردان و دلیل کوتاه را به فارسی بنویس.`;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      system_instruction: 'شما متخصص قیمت‌گذاری کمپین‌های تبلیغاتی ایران هستید. فقط خروجی JSON معتبر مطابق اسکیما برگردانید.',
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            minPrice: { type: 'number', description: 'Minimum fair price in Tomans' },
+            recommendedPrice: { type: 'number', description: 'Recommended fair price in Tomans' },
+            maxPrice: { type: 'number', description: 'Maximum fair price in Tomans' },
+            reasoning: { type: 'string', description: 'Short Persian explanation of the pricing range' }
+          },
+          required: ['minPrice', 'recommendedPrice', 'maxPrice', 'reasoning']
+        }
+      }
+    });
+
+    const raw = interaction.output_text?.trim();
+    if (!raw) {
+      res.status(502).json({ error: 'پاسخ خالی از سرویس هوش مصنوعی دریافت شد.' });
+      return;
+    }
+
+    const parsed = JSON.parse(raw);
+    res.json({
+      minPrice: Math.max(0, Math.round(Number(parsed.minPrice) || 0)),
+      recommendedPrice: Math.max(0, Math.round(Number(parsed.recommendedPrice) || 0)),
+      maxPrice: Math.max(0, Math.round(Number(parsed.maxPrice) || 0)),
+      reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : ''
+    });
+  } catch (error) {
+    const { status, message } = formatAiError(error);
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/ai/summarize-agreement', async (req, res) => {
+  try {
+    const campaignTitle = typeof req.body?.campaignTitle === 'string' ? req.body.campaignTitle.trim() : '';
+    const budget = Number(req.body?.budget) || 0;
+    const deadline = typeof req.body?.deadline === 'string' ? req.body.deadline.trim() : '';
+    const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
+
+    if (!campaignTitle) {
+      res.status(400).json({ error: 'عنوان کمپین الزامی است.' });
+      return;
+    }
+
+    const transcript = messages
+      .slice(-30)
+      .map((m: { senderName?: string; text?: string }) => `${m.senderName || 'کاربر'}: ${m.text || ''}`)
+      .join('\n');
+
+    const ai = getAiClient();
+    const prompt = `
+بر اساس عنوان کمپین، اطلاعات پایه و متن گفتگوی زیر، یک خلاصه توافق‌نامه شفاف و اجرایی به زبان فارسی استخراج کن:
+عنوان کمپین: ${campaignTitle}
+بودجه/مبلغ پایه: ${budget.toLocaleString('en-US')} تومان
+ددلاین: ${deadline || 'نامشخص'}
+
+گفتگو:
+${transcript || '(هنوز پیامی ثبت نشده است؛ بر اساس اطلاعات کمپین خلاصه استاندارد بساز.)'}`;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      system_instruction: 'شما تنظیم‌کننده توافق‌نامه تبلیغاتی در پلتفرم AdAuction هستید. فقط خروجی JSON معتبر مطابق اسکیما تولید کنید.',
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', description: 'Short Persian agreement title' },
+            deliverables: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'List of agreed deliverables in Persian'
+            },
+            agreedPrice: { type: 'string', description: 'Formatted agreed price in Persian with currency' },
+            deadline: { type: 'string', description: 'Agreed deadline in Persian' },
+            terms: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Key execution or revision terms in Persian'
+            }
+          },
+          required: ['title', 'deliverables', 'agreedPrice', 'deadline', 'terms']
+        }
+      }
+    });
+
+    const raw = interaction.output_text?.trim();
+    if (!raw) {
+      res.status(502).json({ error: 'پاسخ خالی از سرویس هوش مصنوعی دریافت شد.' });
+      return;
+    }
+
+    const parsed = JSON.parse(raw);
+    res.json({
+      title: String(parsed.title || campaignTitle),
+      deliverables: Array.isArray(parsed.deliverables) ? parsed.deliverables.map(String) : [],
+      agreedPrice: String(parsed.agreedPrice || `${budget.toLocaleString()} تومان`),
+      deadline: String(parsed.deadline || deadline || 'نامشخص'),
+      terms: Array.isArray(parsed.terms) ? parsed.terms.map(String) : []
+    });
+  } catch (error) {
+    const { status, message } = formatAiError(error);
+    res.status(status).json({ error: message });
+  }
+});
+
 const startServer = async () => {
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {

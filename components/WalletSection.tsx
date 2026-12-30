@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Transaction, TransactionType, Wallet } from '../types';
+import { exportToCsv } from '../utils/csv';
 
 interface WalletSectionProps {
   wallet: Wallet;
@@ -18,6 +19,8 @@ const getTxStyle = (type: TransactionType) => {
       return { icon: type === 'ESCROW_LOCK' ? '🔒' : '📤', bg: 'bg-rose-50 text-rose-600', text: 'text-rose-500', sign: '-' };
     case 'ESCROW_RELEASE':
       return { icon: '✅', bg: 'bg-indigo-50 text-indigo-600', text: 'text-indigo-600', sign: '' };
+    case 'PLATFORM_FEE':
+      return { icon: '🏷️', bg: 'bg-amber-50 text-amber-600', text: 'text-amber-600', sign: '-' };
   }
 };
 
@@ -29,12 +32,44 @@ const WalletSection: React.FC<WalletSectionProps> = ({ wallet, onWalletAction, o
   const [showAll, setShowAll] = useState(false);
   const [filterType, setFilterType] = useState<'ALL' | TransactionType>('ALL');
 
-  const filteredTransactions: Transaction[] = useMemo(() => {
-    const list = filterType === 'ALL'
+  const allFilteredTransactions: Transaction[] = useMemo(() => {
+    return filterType === 'ALL'
       ? wallet.transactions
       : wallet.transactions.filter((t) => t.type === filterType);
-    return showAll ? list : list.slice(0, 6);
-  }, [wallet.transactions, filterType, showAll]);
+  }, [wallet.transactions, filterType]);
+
+  const filteredTransactions: Transaction[] = useMemo(() => {
+    return showAll ? allFilteredTransactions : allFilteredTransactions.slice(0, 6);
+  }, [allFilteredTransactions, showAll]);
+
+  const handleExportCsv = () => {
+    const typeLabel: Record<TransactionType, string> = {
+      DEPOSIT: 'واریز',
+      WITHDRAW: 'برداشت',
+      ESCROW_LOCK: 'قفل در امانت',
+      ESCROW_RELEASE: 'آزادسازی',
+      ESCROW_REFUND: 'عودت وجه',
+      PLATFORM_FEE: 'کارمزد پلتفرم',
+      INCOME: 'درآمد'
+    };
+    const statusLabel: Record<Transaction['status'], string> = {
+      SUCCESS: 'موفق',
+      PENDING: 'در انتظار',
+      FAILED: 'ناموفق'
+    };
+    exportToCsv(
+      'adauction-transactions',
+      ['شناسه', 'تاریخ', 'نوع', 'شرح', 'مبلغ (تومان)', 'وضعیت'],
+      allFilteredTransactions.map((t) => [
+        t.id,
+        t.timestamp,
+        typeLabel[t.type] || t.type,
+        t.description,
+        t.amount,
+        statusLabel[t.status] || t.status
+      ])
+    );
+  };
 
   const handleAction = () => {
     setError(null);
@@ -174,7 +209,7 @@ const WalletSection: React.FC<WalletSectionProps> = ({ wallet, onWalletAction, o
       <div className="bg-white rounded-[2.2rem] border border-slate-100 overflow-hidden shadow-xs">
         <div className="p-5 border-b border-slate-100 flex flex-wrap justify-between items-center gap-3">
           <span className="font-black text-slate-800 text-sm flex items-center gap-2">📜 تاریخچه تراکنش‌ها</span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <select
               value={filterType}
               onChange={(e) => setFilterType(e.target.value as 'ALL' | TransactionType)}
@@ -186,14 +221,23 @@ const WalletSection: React.FC<WalletSectionProps> = ({ wallet, onWalletAction, o
               <option value="ESCROW_LOCK">قفل در امانت</option>
               <option value="ESCROW_RELEASE">آزادسازی</option>
               <option value="ESCROW_REFUND">عودت وجه</option>
+              <option value="PLATFORM_FEE">کارمزد پلتفرم</option>
               <option value="INCOME">درآمد</option>
             </select>
-            {wallet.transactions.length > 6 && (
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={allFilteredTransactions.length === 0}
+              className="text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-100 px-3 py-1.5 rounded-xl hover:bg-emerald-100 disabled:opacity-40 transition-colors"
+            >
+              📥 خروجی CSV
+            </button>
+            {allFilteredTransactions.length > 6 && (
               <button
                 onClick={() => setShowAll((prev) => !prev)}
                 className="text-xs font-bold bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-xl hover:bg-indigo-100"
               >
-                {showAll ? 'نمایش کمتر' : `مشاهده همه (${wallet.transactions.length})`}
+                {showAll ? 'نمایش کمتر' : `مشاهده همه (${allFilteredTransactions.length})`}
               </button>
             )}
           </div>
